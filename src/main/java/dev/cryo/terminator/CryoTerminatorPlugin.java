@@ -34,9 +34,7 @@ public final class CryoTerminatorPlugin extends JavaPlugin implements CommandExe
     private final Map<UUID, TerminatorBoss> bossByEntityId = new HashMap<>();
     private final Set<UUID> targetFilter = new HashSet<>();
 
-    // Player UUID -> stun expiry timestamp (epoch millis)
     private final Map<UUID, Long> frozenPlayers = new HashMap<>();
-    // Players currently mid-launch before landing for the 2s freeze
     private final Set<UUID> pendingLandingFreeze = new HashSet<>();
 
     @Override
@@ -97,7 +95,6 @@ public final class CryoTerminatorPlugin extends JavaPlugin implements CommandExe
         bossByEntityId.clear();
     }
 
-    // --- Damage Isolation & Highest Damager Tracking ---
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityDamage(EntityDamageEvent event) {
         TerminatorBoss boss = bossByEntityId.get(event.getEntity().getUniqueId());
@@ -144,7 +141,6 @@ public final class CryoTerminatorPlugin extends JavaPlugin implements CommandExe
         boss.handleDeath();
     }
 
-    // --- Freeze Lock Listeners (Inventory clicks & hitting players remain allowed) ---
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();

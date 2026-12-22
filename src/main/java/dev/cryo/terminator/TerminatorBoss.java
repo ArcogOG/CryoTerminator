@@ -966,6 +966,96 @@ public class TerminatorBoss {
             default -> true;
         };
     }
+    private void attackComboCritOut(Player target, double distance) {
+        if (distance > 6.5) {
+            Vector leap = target.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.0);
+            leap.setY(0.32);
+            entity.setVelocity(leap);
+        }
+        World world = entity.getWorld();
+        for (int i = 0; 3 > i; i++) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (!isValid() || !target.isOnline() || target.isDead()) return;
+                if (6.5 >= entity.getLocation().distance(target.getLocation())) {
+                    entity.swingMainHand();
+                    Location hitLoc = target.getLocation().add(0, 1.1, 0);
+                    world.spawnParticle(Particle.CRIT, hitLoc, 16, 0.4, 0.5, 0.4, 0.2);
+                    world.spawnParticle(Particle.SWEEP_ATTACK, hitLoc, 2, 0.3, 0.3, 0.3, 0.0);
+                    world.playSound(hitLoc, Sound.ENTITY_PLAYER_ATTACK_CRIT, 1.2f, 1.1f);
+                    target.setVelocity(new Vector(0, 0.28, 0));
+                    dealBalancedAbilityDamage(target, 11.0, 2.9, phase, false);
+                }
+            }, i * 5L);
+        }
+    }
+
+    private void attackCobwebShockwave(Player target, double distance) {
+        World world = entity.getWorld();
+        Location tLoc = target.getLocation();
+
+        if (18.0 >= distance) {
+            List<Block> placedWebs = new ArrayList<>();
+            for (int x = -1; 1 >= x; x++) {
+                for (int z = -1; 1 >= z; z++) {
+                    Block b = tLoc.clone().add(x, 0, z).getBlock();
+                    if (b.getType().isAir()) {
+                        b.setType(Material.COBWEB, false);
+                        placedWebs.add(b);
+                    }
+                }
+            }
+            world.playSound(tLoc, Sound.ENTITY_SPIDER_AMBIENT, 1.2f, 0.7f);
+
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                for (Block b : placedWebs) {
+                    if (b.getType() == Material.COBWEB) b.setType(Material.AIR, false);
+                }
+            }, 60L);
+        }
+
+        Location center = entity.getLocation().add(0, 1.0, 0);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.2f, 1.1f);
+        world.spawnParticle(Particle.EXPLOSION_EMITTER, center, 1);
+        world.spawnParticle(Particle.SNOWFLAKE, center, 50, 2.5, 0.8, 2.5, 0.2);
+
+        for (Entity nearby : entity.getNearbyEntities(7.0, 4.0, 7.0)) {
+            if (nearby instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
+                Vector push = p.getLocation().toVector().subtract(center.toVector());
+                if (0.01 > push.lengthSquared()) push = new Vector(0, 0.55, 0);
+                else push.normalize().multiply(1.25).setY(0.5);
+                p.setVelocity(push);
+                dealBalancedAbilityDamage(p, 23.0, 5.2, phase, false);
+            }
+        }
+    }
+
+    private void attackFrostCleaveWave(Player target) {
+        Location origin = entity.getLocation().add(0, 1.0, 0);
+        Vector forward = target.getLocation().toVector().subtract(origin.toVector()).setY(0).normalize();
+        World world = entity.getWorld();
+
+        entity.swingMainHand();
+        world.playSound(origin, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.4f, 0.65f);
+
+        for (int step = 2; 16 >= step; step += 2) {
+            final int dist = step;
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (!isValid()) return;
+                Location center = origin.clone().add(forward.clone().multiply(dist));
+                for (int deg = -35; 35 >= deg; deg += 14) {
+                    Vector arc = forward.clone().rotateAroundY(Math.toRadians(deg)).multiply(1.5);
+                    Location pt = center.clone().add(arc);
+                    world.spawnParticle(Particle.SWEEP_ATTACK, pt, 1, 0, 0, 0, 0.0);
+                    world.spawnParticle(Particle.SNOWFLAKE, pt, 3, 0.15, 0.15, 0.15, 0.02);
+                }
+                for (Entity e : world.getNearbyEntities(center, 2.4, 1.8, 2.4)) {
+                    if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
+                        dealBalancedAbilityDamage(p, 21.0, 4.8, phase, false);
+                    }
+                }
+            }, step / 2L);
+        }
+    }
 
        public static void drawBeam(World world, Location start, Location end, Particle.DustOptions options, double step) {
         Vector diff = end.toVector().subtract(start.toVector());

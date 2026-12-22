@@ -243,12 +243,10 @@ public class TerminatorBoss {
             setHorizontalFlightPose(false);
         }
 
-        // Strict block breaking: ONLY if completely walled off or detour is 30+ blocks / deep underground
         if (shouldBreakBlocksForPath(target, distance)) {
             tunnelThroughBlocks(target);
         }
 
-        // Phase 3 Rare One-Shot Ultimate check (25% chance)
         if (phase == 3) {
             if (ultimateCheckCooldown > 0) {
                 ultimateCheckCooldown--;
@@ -345,7 +343,6 @@ public class TerminatorBoss {
             return true;
         }
         int pathNodes = path.getPoints().size();
-        // Only break blocks if the walkable path detour is 30+ blocks longer than straight line or 30+ blocks deep
         double extraDetour = pathNodes - straightDistance;
         return pathNodes >= 30 && extraDetour >= 20.0;
     }
@@ -474,272 +471,35 @@ public class TerminatorBoss {
             world.spawnParticle(Particle.HAPPY_VILLAGER, bossCenter, 10, 0.6, 0.8, 0.6, 0.05);
         }
     }
+    private void handleWardenHealingRitual() {
+        healingWardens.removeIf(w -> w == null || w.isDead() || !w.isValid());
 
-    private Player acquireTarget() {
-        Set<UUID> locked = plugin.getTargetLockList();
-        Location loc = entity.getLocation();
-
-        Player best = null;
-        double bestDistSq = Double.MAX_VALUE;
-
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.isDead() || !p.isValid()) continue;
-            if (p.getGameMode() == GameMode.CREATIVE || p.getGameMode() == GameMode.SPECTATOR) continue;
-            if (!p.getWorld().equals(entity.getWorld())) continue;
-
-            if (!locked.isEmpty() && !locked.contains(p.getUniqueId())) {
-                continue;
-            }
-
-            double dSq = p.getLocation().distanceSquared(loc);
-            if (bestDistSq > dSq) {
-                bestDistSq = dSq;
-                best = p;
-            }
-        }
-        return best;
-    }
-
-    private Location findSafeTeleportNear(Location targetLoc) {
-        World world = Objects.requireNonNull(targetLoc.getWorld());
-        Location candidate = targetLoc.clone().add(2.0, 0.0, 2.0);
-        int highestY = world.getHighestBlockYAt(candidate);
-        candidate.setY(highestY + 1.0);
-        return candidate;
-    }
-
-    private void tunnelThroughBlocks(Player target) {
-        Location bossLoc = entity.getLocation();
-        Vector direction = target.getLocation().toVector().subtract(bossLoc.toVector());
-        if (0.001 > direction.lengthSquared()) return;
-        direction.normalize();
-
-        World world = entity.getWorld();
-        boolean brokeAny = false;
-
-        Location center = bossLoc.clone().add(direction.clone().multiply(1.3));
-        for (int x = -1; 1 >= x; x++) {
-            for (int y = 0; 2 >= y; y++) {
-                for (int z = -1; 1 >= z; z++) {
-                    Block block = world.getBlockAt(
-                            center.getBlockX() + x,
-                            center.getBlockY() + y,
-                            center.getBlockZ() + z
-                    );
-                    if (isBreakableByBoss(block)) {
-                        world.spawnParticle(Particle.BLOCK, block.getLocation().add(0.5, 0.5, 0.5),
-                                6, 0.25, 0.25, 0.25, block.getBlockData());
-                        block.setType(Material.AIR, false);
-                        brokeAny = true;
-                    }
-                }
-            }
+        if (healingWardens.isEmpty()) {
+            shieldedByWardens = false;
+            entity.setGravity(true);
+            entity.getWorld().playSound(entity.getLocation(), Sound.BLOCK_BEACON_DEACTIVATE, 1.5f, 0.7f);
+            Bukkit.broadcast(Component.text("❄ Shield shattered! CryoTerminator returns to battle!", NamedTextColor.AQUA, TextDecoration.BOLD));
+            return;
         }
 
-        if (brokeAny && tickCounter % 4 == 0) {
-            world.playSound(bossLoc, Sound.BLOCK_GLASS_BREAK, 0.8f, 0.75f);
-        }
-    }
-
-    private boolean isBreakableByBoss(Block block) {
-        Material type = block.getType();
-        if (type.isAir() || block.isLiquid()) return false;
-        return switch (type) {
-            case BEDROCK, BARRIER, COMMAND_BLOCK, CHAIN_COMMAND_BLOCK, REPEATING_COMMAND_BLOCK,
-                 END_PORTAL, END_PORTAL_FRAME, END_GATEWAY, NETHER_PORTAL, STRUCTURE_BLOCK, JIGSAW, LIGHT -> false;
-            default -> true;
-        };
-    }
-
-    private void executePhaseAttack(Player target, double distance) {
-        ThreadLocalRandom rng = ThreadLocalRandom.current();
-        int activeMovePhase = phase;
-
-        if (phase > 1 && 0.15 > rng.nextDouble()) {
-            activeMovePhase = rng.nextInt(1, phase);
-        }
-
-        if (activeMovePhase == 1) {
-            abilityCooldown = 48;
-            int roll = rng.nextInt(6);
-            switch (roll) {
-                case 0 -> attackComboCritOut(target, distance);
-                case 1 -> attackTridentStrike(target);
-                case 2 -> attackCobwebShockwave(target, distance);
-                case 3 -> attackCryoRailgunBeam(target);
-                case 4 -> attackCryoShatterVolley(target);
-                default -> attackFrostCleaveWave(target);
-            }
-        } else if (activeMovePhase == 2) {
-            abilityCooldown = 40;
-            int roll = rng.nextInt(7);
-            switch (roll) {
-                case 0 -> attackCrossbowBarrage(target);
-                case 1 -> attackPermafrostSpikes(target);
-                case 2 -> attackGlacialPrison(target);
-                case 3 -> attackCryoNova(target);
-                case 4 -> attackGlacialTetherPull(target);
-                case 5 -> attackBlizzardVortexPull(target);
-                default -> attackGlacialPillarDrop(target);
-            }
-        } else {
-            abilityCooldown = 36;
-            int roll = rng.nextInt(5);
-            switch (roll) {
-                case 0 -> startMaceSlam(target);
-                case 1 -> attackBlinkBackstab(target);
-                case 2 -> attackHailstormMeteor(target);
-                case 3 -> attackAbsoluteZeroRing(target);
-                default -> attackCryoMirrorBlitz(target);
-            }
-        }
-    }
-
-    // =========================================================================
-    // PHASE 1 MOVES (+15% BOOSTED)
-    // =========================================================================
-    private void attackComboCritOut(Player target, double distance) {
-        if (distance > 6.5) {
-            Vector leap = target.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.0);
-            leap.setY(0.32);
-            entity.setVelocity(leap);
-        }
-        World world = entity.getWorld();
-        for (int i = 0; 3 > i; i++) {
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (!isValid() || !target.isOnline() || target.isDead()) return;
-                if (6.5 >= entity.getLocation().distance(target.getLocation())) {
-                    entity.swingMainHand();
-                    Location hitLoc = target.getLocation().add(0, 1.1, 0);
-                    world.spawnParticle(Particle.CRIT, hitLoc, 16, 0.4, 0.5, 0.4, 0.2);
-                    world.spawnParticle(Particle.SWEEP_ATTACK, hitLoc, 2, 0.3, 0.3, 0.3, 0.0);
-                    world.playSound(hitLoc, Sound.ENTITY_PLAYER_ATTACK_CRIT, 1.2f, 1.1f);
-                    target.setVelocity(new Vector(0, 0.28, 0));
-                    dealBalancedAbilityDamage(target, 11.0, 2.9, phase, false);
-                }
-            }, i * 5L);
-        }
-    }
-
-    private void attackTridentStrike(Player target) {
-        Location eye = entity.getEyeLocation();
-        Vector dir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize().multiply(2.0);
-
-        Trident trident = entity.launchProjectile(Trident.class, dir);
-        trident.getPersistentDataContainer().set(PROJECTILE_KEY, PersistentDataType.BYTE, (byte) 1);
-        trident.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
-
-        entity.swingMainHand();
-        entity.getWorld().playSound(eye, Sound.ITEM_TRIDENT_THROW, 1.3f, 0.85f);
-        entity.getWorld().spawnParticle(Particle.SNOWFLAKE, eye, 20, 0.4, 0.4, 0.4, 0.08);
-    }
-
-        private void attackCobwebShockwave(Player target, double distance) {
-        World world = entity.getWorld();
-        Location tLoc = target.getLocation();
-
-        if (18.0 >= distance) {
-            List<Block> placedWebs = new ArrayList<>();
-            for (int x = -1; 1 >= x; x++) {
-                for (int z = -1; 1 >= z; z++) {
-                    Block b = tLoc.clone().add(x, 0, z).getBlock();
-                    if (b.getType().isAir()) {
-                        b.setType(Material.COBWEB, false);
-                        placedWebs.add(b);
-                    }
-                }
-            }
-            world.playSound(tLoc, Sound.ENTITY_SPIDER_AMBIENT, 1.2f, 0.7f);
-
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                for (Block b : placedWebs) {
-                    if (b.getType() == Material.COBWEB) b.setType(Material.AIR, false);
-                }
-            }, 60L);
-        }
-
-        Location center = entity.getLocation().add(0, 1.0, 0);
-        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.2f, 1.1f);
-        world.spawnParticle(Particle.EXPLOSION_EMITTER, center, 1);
-        world.spawnParticle(Particle.SNOWFLAKE, center, 50, 2.5, 0.8, 2.5, 0.2);
-
-        for (Entity nearby : entity.getNearbyEntities(7.0, 4.0, 7.0)) {
-            if (nearby instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                Vector push = p.getLocation().toVector().subtract(center.toVector());
-                if (0.01 > push.lengthSquared()) push = new Vector(0, 0.55, 0);
-                else push.normalize().multiply(1.25).setY(0.5);
-                p.setVelocity(push);
-                dealBalancedAbilityDamage(p, 23.0, 5.2, phase, false);
-            }
-        }
-    }
-
-    private void attackCryoRailgunBeam(Player target) {
-        Location start = entity.getEyeLocation();
-        Vector dir = target.getEyeLocation().toVector().subtract(start.toVector()).normalize();
+        entity.setVelocity(new Vector(0, 0, 0));
+        Location bossCenter = entity.getLocation().add(0, 1.2, 0);
         World world = entity.getWorld();
 
-        world.playSound(start, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.2f, 1.5f);
-        Location end = start.clone().add(dir.clone().multiply(38.0));
-        drawBeam(world, start, end, new Particle.DustOptions(Color.fromRGB(0, 235, 255), 1.6f), 0.5);
+        double healPerTick = (500.0 * 0.005) / 20.0;
+        double totalHeal = healPerTick * healingWardens.size();
+        entity.setHealth(Math.min(500.0, entity.getHealth() + totalHeal));
 
-        for (double d = 1.0; 38.0 >= d; d += 1.0) {
-            Location point = start.clone().add(dir.clone().multiply(d));
-            world.spawnParticle(Particle.END_ROD, point, 1, 0.05, 0.05, 0.05, 0.0);
-            for (Entity e : world.getNearbyEntities(point, 1.3, 1.3, 1.3)) {
-                if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                    dealBalancedAbilityDamage(p, 25.3, 5.8, phase, false);
-                    p.setFreezeTicks(150);
-                }
-            }
+        Particle.DustOptions greenLaser = new Particle.DustOptions(Color.fromRGB(40, 255, 80), 1.4f);
+        for (Warden warden : healingWardens) {
+            Location start = warden.getEyeLocation();
+            drawBeam(world, start, bossCenter, greenLaser, 0.45);
+        }
+
+        if (tickCounter % 10 == 0) {
+            world.spawnParticle(Particle.HAPPY_VILLAGER, bossCenter, 10, 0.6, 0.8, 0.6, 0.05);
         }
     }
-
-    private void attackCryoShatterVolley(Player target) {
-        Location eye = entity.getEyeLocation();
-        Vector baseDir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize();
-        World world = entity.getWorld();
-
-        world.playSound(eye, Sound.BLOCK_GLASS_BREAK, 1.3f, 1.4f);
-        for (int angleDeg = -20; 20 >= angleDeg; angleDeg += 10) {
-            double rad = Math.toRadians(angleDeg);
-            Vector rotated = baseDir.clone().rotateAroundY(rad).multiply(1.85);
-            Snowball shard = entity.launchProjectile(Snowball.class, rotated);
-            shard.getPersistentDataContainer().set(PROJECTILE_KEY, PersistentDataType.BYTE, (byte) 3);
-        }
-    }
-
-    // NEW PHASE 1 MOVE: FROST CLEAVE WAVE
-    private void attackFrostCleaveWave(Player target) {
-        Location origin = entity.getLocation().add(0, 1.0, 0);
-        Vector forward = target.getLocation().toVector().subtract(origin.toVector()).setY(0).normalize();
-        World world = entity.getWorld();
-
-        entity.swingMainHand();
-        world.playSound(origin, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.4f, 0.65f);
-
-        for (int step = 2; 16 >= step; step += 2) {
-            final int dist = step;
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (!isValid()) return;
-                Location center = origin.clone().add(forward.clone().multiply(dist));
-                for (int deg = -35; 35 >= deg; deg += 14) {
-                    Vector arc = forward.clone().rotateAroundY(Math.toRadians(deg)).multiply(1.5);
-                    Location pt = center.clone().add(arc);
-                    world.spawnParticle(Particle.SWEEP_ATTACK, pt, 1, 0, 0, 0, 0.0);
-                    world.spawnParticle(Particle.SNOWFLAKE, pt, 3, 0.15, 0.15, 0.15, 0.02);
-                }
-                for (Entity e : world.getNearbyEntities(center, 2.4, 1.8, 2.4)) {
-                    if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                        dealBalancedAbilityDamage(p, 21.0, 4.8, phase, false);
-                    }
-                }
-            }, step / 2L);
-        }
-    }
-    // =========================================================================
-    // PHASE 2 MOVES (+15% BOOSTED)
-    // =========================================================================
     private void attackCrossbowBarrage(Player target) {
         World world = entity.getWorld();
         world.playSound(entity.getLocation(), Sound.ITEM_CROSSBOW_QUICK_CHARGE_3, 1.3f, 1.1f);
@@ -874,7 +634,6 @@ public class TerminatorBoss {
         dealBalancedAbilityDamage(target, 20.7, 4.6, phase, false);
     }
 
-    // NEW PHASE 2 MOVE 1: BLIZZARD VORTEX PULL
     private void attackBlizzardVortexPull(Player target) {
         Location center = entity.getLocation().add(0, 1.0, 0);
         World world = entity.getWorld();
@@ -889,7 +648,6 @@ public class TerminatorBoss {
         }
     }
 
-    // NEW PHASE 2 MOVE 2: GLACIAL PILLAR DROP
     private void attackGlacialPillarDrop(Player target) {
         Location spot = target.getLocation().clone();
         World world = entity.getWorld();
@@ -907,9 +665,6 @@ public class TerminatorBoss {
             }
         }, 12L);
     }
-    // =========================================================================
-    // PHASE 3 MOVES (+15% BOOSTED)
-    // =========================================================================
     private void attackBlinkBackstab(Player target) {
         World world = entity.getWorld();
         Location oldLoc = entity.getLocation();
@@ -957,7 +712,6 @@ public class TerminatorBoss {
         }
     }
 
-    // NEW PHASE 3 MOVE 1: ABSOLUTE ZERO RING (DOUBLE FROST PULSE)
     private void attackAbsoluteZeroRing(Player target) {
         Location center = entity.getLocation().add(0, 0.6, 0);
         World world = entity.getWorld();
@@ -983,7 +737,6 @@ public class TerminatorBoss {
         }
     }
 
-    // NEW PHASE 3 MOVE 2: CRYO MIRROR BLITZ (3 RAPID BLINK SLASHES)
     private void attackCryoMirrorBlitz(Player target) {
         World world = entity.getWorld();
         for (int i = 0; 3 > i; i++) {
@@ -1068,9 +821,6 @@ public class TerminatorBoss {
         }
     }
 
-    // =========================================================================
-    // RARE PHASE 3 ULTIMATE (25% CHANCE): ABSOLUTE ZERO: EXTINCTION (1-SHOT)
-    // =========================================================================
     private void startExtinctionUltimate() {
         chargingExtinction = true;
         extinctionTicks = 0;
@@ -1116,10 +866,7 @@ public class TerminatorBoss {
         }
     }
 
-    // =========================================================================
-    // RESISTANCE-255-PIERCING DAMAGE HELPER & PHASE CAPS
-    // =========================================================================
-    public static void drawBeam(World world, Location start, Location end, Particle.DustOptions options, double step) {
+       public static void drawBeam(World world, Location start, Location end, Particle.DustOptions options, double step) {
         Vector diff = end.toVector().subtract(start.toVector());
         double length = diff.length();
         if (0.05 > length) return;
@@ -1131,11 +878,10 @@ public class TerminatorBoss {
     }
 
     public static void dealBalancedAbilityDamage(Player victim, double rawDamage, double guaranteedFloorDamage, int phase, boolean isOneShotUltimate) {
+        if (victim == null || victim.isDead() || !victim.isValid()) return;
+
         if (isOneShotUltimate) {
-            victim.damage(rawDamage);
-            if (!victim.isDead() && victim.getHealth() > 0.0) {
-                victim.setHealth(0.0);
-            }
+            victim.damage(9999.0);
             return;
         }
 
@@ -1157,14 +903,24 @@ public class TerminatorBoss {
 
         double beforeHp = victim.getHealth();
         victim.damage(rawDamage);
+        if (victim.isDead()) {
+            windowDamageTaken.put(id, maxWindowLoss);
+            return;
+        }
+
         double afterRawHp = victim.getHealth();
         double actualLost = beforeHp - afterRawHp;
 
         double targetLoss = Math.min(remainingBudget, Math.max(actualLost, guaranteedFloorDamage));
         if (targetLoss > actualLost) {
-            double finalHp = Math.max(0.0, beforeHp - targetLoss);
-            victim.setHealth(finalHp);
-            actualLost = beforeHp - victim.getHealth();
+            double newHp = beforeHp - targetLoss;
+            if (0.5 >= newHp) {
+                victim.setHealth(0.5);
+                victim.damage(100.0);
+            } else {
+                victim.setHealth(newHp);
+            }
+            actualLost = beforeHp - (victim.isDead() ? 0.0 : victim.getHealth());
         } else if (actualLost > remainingBudget) {
             victim.setHealth(Math.max(1.0, beforeHp - remainingBudget));
             actualLost = remainingBudget;

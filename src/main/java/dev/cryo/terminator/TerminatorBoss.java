@@ -547,7 +547,7 @@ public class TerminatorBoss {
         };
     }
 
-    private void executePhaseAttack(Player target, double distance) {
+        private void executePhaseAttack(Player target, double distance) {
         ThreadLocalRandom rng = ThreadLocalRandom.current();
         int activeMovePhase = phase;
 
@@ -555,8 +555,16 @@ public class TerminatorBoss {
             activeMovePhase = rng.nextInt(1, phase);
         }
 
+        // Phase-scaled ability frequency: 1/3 in Phase 1, 2/3 in Phase 2, 2.5/3 in Phase 3
+        if (phase == 1) {
+            abilityCooldown = 36;
+        } else if (phase == 2) {
+            abilityCooldown = 18;
+        } else {
+            abilityCooldown = 10;
+        }
+
         if (activeMovePhase == 1) {
-            abilityCooldown = 48;
             int roll = rng.nextInt(6);
             switch (roll) {
                 case 0 -> attackComboCritOut(target, distance);
@@ -567,7 +575,6 @@ public class TerminatorBoss {
                 default -> attackFrostCleaveWave(target);
             }
         } else if (activeMovePhase == 2) {
-            abilityCooldown = 40;
             int roll = rng.nextInt(7);
             switch (roll) {
                 case 0 -> attackCrossbowBarrage(target);
@@ -579,7 +586,6 @@ public class TerminatorBoss {
                 default -> attackGlacialPillarDrop(target);
             }
         } else {
-            abilityCooldown = 36;
             int roll = rng.nextInt(5);
             switch (roll) {
                 case 0 -> startMaceSlam(target);
@@ -590,6 +596,7 @@ public class TerminatorBoss {
             }
         }
     }
+
 
     private void attackComboCritOut(Player target, double distance) {
         if (distance > 6.5) {

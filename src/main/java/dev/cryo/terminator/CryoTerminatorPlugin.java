@@ -29,6 +29,7 @@ public final class CryoTerminatorPlugin extends JavaPlugin {
                 TerminatorBoss boss = it.next().getValue();
                 if (!boss.isValid()) {
                     boss.cleanupBar();
+                    boss.cleanupWardens();
                     it.remove();
                     continue;
                 }
@@ -64,6 +65,7 @@ public final class CryoTerminatorPlugin extends JavaPlugin {
         TerminatorBoss boss = activeBosses.remove(entityId);
         if (boss != null) {
             boss.cleanupBar();
+            boss.cleanupWardens();
         }
     }
 

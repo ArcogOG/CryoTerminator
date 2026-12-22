@@ -1056,6 +1056,81 @@ public class TerminatorBoss {
             }, step / 2L);
         }
     }
+    private Player acquireTarget() {
+        Set<UUID> locked = plugin.getTargetLockList();
+        Location loc = entity.getLocation();
+
+        Player best = null;
+        double bestDistSq = Double.MAX_VALUE;
+
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (p.isDead() || !p.isValid()) continue;
+            if (p.getGameMode() == GameMode.CREATIVE || p.getGameMode() == GameMode.SPECTATOR) continue;
+            if (!p.getWorld().equals(entity.getWorld())) continue;
+
+            if (!locked.isEmpty() && !locked.contains(p.getUniqueId())) {
+                continue;
+            }
+
+            double dSq = p.getLocation().distanceSquared(loc);
+            if (bestDistSq > dSq) {
+                bestDistSq = dSq;
+                best = p;
+            }
+        }
+        return best;
+    }
+
+    private Location findSafeTeleportNear(Location targetLoc) {
+        World world = Objects.requireNonNull(targetLoc.getWorld());
+        Location candidate = targetLoc.clone().add(2.0, 0.0, 2.0);
+        int highestY = world.getHighestBlockYAt(candidate);
+        candidate.setY(highestY + 1.0);
+        return candidate;
+    }
+
+    private void tunnelThroughBlocks(Player target) {
+        Location bossLoc = entity.getLocation();
+        Vector direction = target.getLocation().toVector().subtract(bossLoc.toVector());
+        if (0.001 > direction.lengthSquared()) return;
+        direction.normalize();
+
+        World world = entity.getWorld();
+        boolean brokeAny = false;
+
+        Location center = bossLoc.clone().add(direction.clone().multiply(1.3));
+        for (int x = -1; 1 >= x; x++) {
+            for (int y = 0; 2 >= y; y++) {
+                for (int z = -1; 1 >= z; z++) {
+                    Block block = world.getBlockAt(
+                            center.getBlockX() + x,
+                            center.getBlockY() + y,
+                            center.getBlockZ() + z
+                    );
+                    if (isBreakableByBoss(block)) {
+                        world.spawnParticle(Particle.BLOCK, block.getLocation().add(0.5, 0.5, 0.5),
+                                6, 0.25, 0.25, 0.25, block.getBlockData());
+                        block.setType(Material.AIR, false);
+                        brokeAny = true;
+                    }
+                }
+            }
+        }
+
+        if (brokeAny && tickCounter % 4 == 0) {
+            world.playSound(bossLoc, Sound.BLOCK_GLASS_BREAK, 0.8f, 0.75f);
+        }
+    }
+
+    public void cleanupWardens() {
+        for (Warden w : healingWardens) {
+            if (w != null && !w.isDead()) {
+                w.remove();
+            }
+        }
+        healingWardens.clear();
+    }
+
 
        public static void drawBeam(World world, Location start, Location end, Particle.DustOptions options, double step) {
         Vector diff = end.toVector().subtract(start.toVector());

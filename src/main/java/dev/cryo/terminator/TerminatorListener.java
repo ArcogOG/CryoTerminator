@@ -31,13 +31,29 @@ public class TerminatorListener implements Listener {
     }
 
     // =========================================================================
-    // 1. DAMAGE ISOLATION & TRACKING
+    // 1. DAMAGE ISOLATION (BOSS + PHASE 3 WARDENS) & DAMAGE TRACKING
     // =========================================================================
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
-    public void onBossDamaged(EntityDamageEvent event) {
-        TerminatorBoss boss = plugin.getBoss(event.getEntity());
+    public void onBossOrWardenDamaged(EntityDamageEvent event) {
+        Entity victim = event.getEntity();
+
+        // Check if damaged entity is a Phase 3 healing Warden
+        if (victim.getPersistentDataContainer().has(TerminatorBoss.WARDEN_KEY, PersistentDataType.BYTE)) {
+            if (!(event instanceof EntityDamageByEntityEvent byEntity) || resolvePlayerAttacker(byEntity.getDamager()) == null) {
+                event.setCancelled(true);
+            }
+            return;
+        }
+
+        TerminatorBoss boss = plugin.getBoss(victim);
         if (boss == null) return;
+
+        // Invulnerable while suspended 20 blocks up during Phase 3 Warden ritual
+        if (boss.isShieldedByWardens()) {
+            event.setCancelled(true);
+            return;
+        }
 
         if (!(event instanceof EntityDamageByEntityEvent byEntity)) {
             event.setCancelled(true);
@@ -60,26 +76,43 @@ public class TerminatorListener implements Listener {
     public void onBossDealsDamage(EntityDamageByEntityEvent event) {
         Entity damager = event.getDamager();
         boolean fromBoss = plugin.isBoss(damager);
+        byte projType = 0;
 
         if (!fromBoss && damager instanceof Projectile proj) {
             if (proj.getShooter() instanceof Entity shooter && plugin.isBoss(shooter)) {
                 fromBoss = true;
-            } else if (proj.getPersistentDataContainer().has(TerminatorBoss.PROJECTILE_KEY, PersistentDataType.BYTE)) {
+            }
+            Byte tag = proj.getPersistentDataContainer().get(TerminatorBoss.PROJECTILE_KEY, PersistentDataType.BYTE);
+            if (tag != null) {
                 fromBoss = true;
+                projType = tag;
             }
         }
 
         if (!fromBoss) return;
 
-        if (!(event.getEntity() instanceof Player)) {
+        if (!(event.getEntity() instanceof Player victim)) {
             event.setCancelled(true);
             return;
         }
 
         if (damager instanceof Projectile) {
-            event.setDamage(6.0);
-            Player victim = (Player) event.getEntity();
-            victim.setFreezeTicks(Math.min(200, victim.getFreezeTicks() + 80));
+            event.setCancelled(true); // Handled via anti-oneshot balanced damage helper
+            if (projType == 1) {
+                // Trident Strike
+                TerminatorBoss.dealBalancedAbilityDamage(victim, 34.0, 4.0, false);
+            } else if (projType == 2) {
+                // Crossbow Explosive Bolt
+                victim.getWorld().spawnParticle(Particle.EXPLOSION, victim.getLocation().add(0, 1, 0), 1);
+                victim.getWorld().playSound(victim.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 0.7f, 1.4f);
+                TerminatorBoss.dealBalancedAbilityDamage(victim, 16.0, 2.0, false);
+            } else {
+                TerminatorBoss.dealBalancedAbilityDamage(victim, 24.0, 3.0, false);
+            }
+            victim.setFreezeTicks(Math.min(220, victim.getFreezeTicks() + 80));
+        } else {
+            // Normal melee swing (tuned so players can trade hits without getting 1-shot)
+            event.setDamage(26.0);
         }
     }
 
@@ -98,8 +131,9 @@ public class TerminatorListener implements Listener {
         TerminatorBoss boss = plugin.getBoss(event.getEntity());
         if (boss == null) return;
 
+        boss.cleanupWardens();
         event.getDrops().clear();
-        event.setDroppedExp(250);
+        event.setDroppedExp(500);
 
         Map<UUID, Double> damageMap = boss.getDamageMap();
         Optional<Map.Entry<UUID, Double>> topEntry = damageMap.entrySet().stream()
@@ -134,7 +168,7 @@ public class TerminatorListener implements Listener {
 
         if (player.isOnGround() && plugin.consumeLandingFreeze(uuid)) {
             plugin.applyFreeze(uuid, 2000L);
-            player.setFreezeTicks(140);
+            player.setFreezeTicks(160);
             player.getWorld().playSound(player.getLocation(), Sound.BLOCK_GLASS_PLACE, 1.2f, 0.6f);
             player.getWorld().spawnParticle(Particle.SNOWFLAKE, player.getLocation().add(0, 1, 0), 35, 0.4, 0.8, 0.4, 0.05);
             player.sendActionBar(Component.text("❄ FROZEN FOR 2 SECONDS!", NamedTextColor.AQUA, TextDecoration.BOLD));
@@ -154,66 +188,48 @@ public class TerminatorListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
-        if (plugin.isFrozen(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
+        if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerInteractEntity(PlayerInteractEntityEvent event) {
-        if (plugin.isFrozen(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
+        if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerDropItem(PlayerDropItemEvent event) {
-        if (plugin.isFrozen(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
+        if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerSwapHands(PlayerSwapHandItemsEvent event) {
-        if (plugin.isFrozen(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
+        if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerCommand(PlayerCommandPreprocessEvent event) {
-        if (plugin.isFrozen(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
+        if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlayerChat(AsyncChatEvent event) {
-        if (plugin.isFrozen(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
+        if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
-        if (plugin.isFrozen(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
+        if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
-        if (plugin.isFrozen(event.getPlayer().getUniqueId())) {
-            event.setCancelled(true);
-        }
+        if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityToggleGlide(EntityToggleGlideEvent event) {
-        if (event.getEntity() instanceof Player player && plugin.isFrozen(player.getUniqueId())) {
-            if (event.isGliding()) {
-                event.setCancelled(true);
-            }
+        if (event.getEntity() instanceof Player player && plugin.isFrozen(player.getUniqueId()) && event.isGliding()) {
+            event.setCancelled(true);
         }
     }
 
@@ -227,10 +243,8 @@ public class TerminatorListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onFrozenAttackNonPlayer(EntityDamageByEntityEvent event) {
         Player attacker = resolvePlayerAttacker(event.getDamager());
-        if (attacker != null && plugin.isFrozen(attacker.getUniqueId())) {
-            if (!(event.getEntity() instanceof Player)) {
-                event.setCancelled(true);
-            }
+        if (attacker != null && plugin.isFrozen(attacker.getUniqueId()) && !(event.getEntity() instanceof Player)) {
+            event.setCancelled(true);
         }
     }
 

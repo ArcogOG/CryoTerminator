@@ -865,7 +865,85 @@ public class TerminatorBoss {
             }
         }
     }
-    
+        private void executePhaseAttack(Player target, double distance) {
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
+        int activeMovePhase = phase;
+
+        if (phase > 1 && 0.15 > rng.nextDouble()) {
+            activeMovePhase = rng.nextInt(1, phase);
+        }
+
+        if (activeMovePhase == 1) {
+            abilityCooldown = 48;
+            int roll = rng.nextInt(6);
+            switch (roll) {
+                case 0 -> attackComboCritOut(target, distance);
+                case 1 -> attackTridentStrike(target);
+                case 2 -> attackCobwebShockwave(target, distance);
+                case 3 -> attackCryoRailgunBeam(target);
+                case 4 -> attackCryoShatterVolley(target);
+                default -> attackFrostCleaveWave(target);
+            }
+        } else if (activeMovePhase == 2) {
+            abilityCooldown = 40;
+            int roll = rng.nextInt(7);
+            switch (roll) {
+                case 0 -> attackCrossbowBarrage(target);
+                case 1 -> attackPermafrostSpikes(target);
+                case 2 -> attackGlacialPrison(target);
+                case 3 -> attackCryoNova(target);
+                case 4 -> attackGlacialTetherPull(target);
+                case 5 -> attackBlizzardVortexPull(target);
+                default -> attackGlacialPillarDrop(target);
+            }
+        } else {
+            abilityCooldown = 36;
+            int roll = rng.nextInt(5);
+            switch (roll) {
+                case 0 -> startMaceSlam(target);
+                case 1 -> attackBlinkBackstab(target);
+                case 2 -> attackHailstormMeteor(target);
+                case 3 -> attackAbsoluteZeroRing(target);
+                default -> attackCryoMirrorBlitz(target);
+            }
+        }
+    }
+
+    private void attackCryoRailgunBeam(Player target) {
+        Location start = entity.getEyeLocation();
+        Vector dir = target.getEyeLocation().toVector().subtract(start.toVector()).normalize();
+        World world = entity.getWorld();
+
+        world.playSound(start, Sound.ENTITY_WARDEN_SONIC_BOOM, 1.2f, 1.5f);
+        Location end = start.clone().add(dir.clone().multiply(38.0));
+        drawBeam(world, start, end, new Particle.DustOptions(Color.fromRGB(0, 235, 255), 1.6f), 0.5);
+
+        for (double d = 1.0; 38.0 >= d; d += 1.0) {
+            Location point = start.clone().add(dir.clone().multiply(d));
+            world.spawnParticle(Particle.END_ROD, point, 1, 0.05, 0.05, 0.05, 0.0);
+            for (Entity e : world.getNearbyEntities(point, 1.3, 1.3, 1.3)) {
+                if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
+                    dealBalancedAbilityDamage(p, 25.3, 5.8, phase, false);
+                    p.setFreezeTicks(150);
+                }
+            }
+        }
+    }
+
+    private void attackCryoShatterVolley(Player target) {
+        Location eye = entity.getEyeLocation();
+        Vector baseDir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize();
+        World world = entity.getWorld();
+
+        world.playSound(eye, Sound.BLOCK_GLASS_BREAK, 1.3f, 1.4f);
+        for (int angleDeg = -20; 20 >= angleDeg; angleDeg += 10) {
+            double rad = Math.toRadians(angleDeg);
+            Vector rotated = baseDir.clone().rotateAroundY(rad).multiply(1.85);
+            Snowball shard = entity.launchProjectile(Snowball.class, rotated);
+            shard.getPersistentDataContainer().set(PROJECTILE_KEY, PersistentDataType.BYTE, (byte) 3);
+        }
+    }
+
     private void attackTridentStrike(Player target) {
         Location eye = entity.getEyeLocation();
         Vector dir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize().multiply(2.0);

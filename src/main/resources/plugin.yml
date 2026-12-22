@@ -1,0 +1,17 @@
+name: CryoTerminator
+version: 1.0.0
+main: dev.cryo.terminator.CryoTerminatorPlugin
+api-version: '26.3'
+authors: [CryoDev]
+description: Custom 3-phase CryoTerminator boss for Paper 26.3
+
+commands:
+  terminator:
+    description: Manage CryoTerminator bosses and targets
+    usage: /terminator <spawn|target|untarget|kill|clear>
+    permission: cryoterminator.admin
+
+permissions:
+  cryoterminator.admin:
+    description: Allows spawning and managing CryoTerminator bosses
+    default: op

@@ -170,7 +170,6 @@ public class TerminatorBoss {
             world.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 1, 0), 70, 2.0, 1.2, 2.0, 0.15);
         }
     }
-
     public void tick() {
         if (!isValid()) return;
         tickCounter++;
@@ -231,27 +230,22 @@ public class TerminatorBoss {
             return;
         }
 
-        if (distance > 14.0) {
-            outOfCombatTicks++;
-        } else {
-            outOfCombatTicks = Math.max(0, outOfCombatTicks - 2);
-        }
-
-        if ((distance > 20.0 || outOfCombatTicks >= 100) && distance > 4.5) {
+        double heightDiff = target.getLocation().getY() - loc.getY();
+        if (distance > 12.0 || heightDiff > 2.5 || (!entity.isOnGround() && heightDiff > 0.5)) {
             performHorizontalFlight(target);
         } else {
             setHorizontalFlightPose(false);
         }
 
-        if (shouldBreakBlocksForPath(target, distance)) {
-            tunnelThroughBlocks(target);
+        if (isPlayerCompletelySurrounded(target) && 6.0 >= distance) {
+            breakBoxAroundPlayer(target);
         }
 
         if (phase == 3) {
             if (ultimateCheckCooldown > 0) {
                 ultimateCheckCooldown--;
             } else {
-                ultimateCheckCooldown = 200;
+                ultimateCheckCooldown = 180;
                 if (0.25 > ThreadLocalRandom.current().nextDouble()) {
                     startExtinctionUltimate();
                     return;
@@ -307,7 +301,6 @@ public class TerminatorBoss {
         entity.setGliding(flying);
         entity.setGravity(!flying);
     }
-
     private void performHorizontalFlight(Player target) {
         setHorizontalFlightPose(true);
         Location loc = entity.getLocation();
@@ -317,34 +310,55 @@ public class TerminatorBoss {
         if (0.01 > dir.lengthSquared()) return;
         dir.normalize();
 
-        Location next = loc.clone().add(dir.clone().multiply(1.15));
-        next.setDirection(dir);
-
-        if (next.getBlock().getType().isAir() && next.clone().add(0, 1, 0).getBlock().getType().isAir()) {
-            entity.teleport(next);
-        } else {
-            entity.setVelocity(dir.multiply(1.15));
-        }
+        entity.setVelocity(dir.clone().multiply(0.95));
+        Location facing = loc.clone();
+        facing.setDirection(dir);
+        entity.setRotation(facing.getYaw(), facing.getPitch());
 
         if (tickCounter % 4 == 0) {
-            world.spawnParticle(Particle.SONIC_BOOM, loc.clone().add(0, 0.8, 0), 1);
-            world.playSound(loc, Sound.ENTITY_BREEZE_SLIDE, 0.8f, 1.5f);
+            world.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 0.6, 0), 8, 0.3, 0.2, 0.3, 0.04);
+            world.spawnParticle(Particle.END_ROD, loc.clone().add(0, 0.6, 0), 2, 0.2, 0.2, 0.2, 0.01);
+            world.playSound(loc, Sound.ENTITY_BREEZE_SLIDE, 0.7f, 1.5f);
         }
     }
 
-    private boolean shouldBreakBlocksForPath(Player target, double straightDistance) {
-        if (3.0 >= straightDistance) return false;
-        Pathfinder.PathResult path = entity.getPathfinder().findPath(target);
-        if (path == null || path.getFinalPoint() == null) {
-            return true;
+    private boolean isPlayerCompletelySurrounded(Player target) {
+        Location base = target.getLocation().getBlock().getLocation();
+        Block north = base.clone().add(0, 1, -1).getBlock();
+        Block south = base.clone().add(0, 1, 1).getBlock();
+        Block east = base.clone().add(1, 1, 0).getBlock();
+        Block west = base.clone().add(-1, 1, 0).getBlock();
+        Block roof = base.clone().add(0, 2, 0).getBlock();
+
+        return north.getType().isSolid()
+                && south.getType().isSolid()
+                && east.getType().isSolid()
+                && west.getType().isSolid()
+                && roof.getType().isSolid();
+    }
+
+    private void breakBoxAroundPlayer(Player target) {
+        Location center = target.getLocation().getBlock().getLocation();
+        World world = entity.getWorld();
+        boolean brokeAny = false;
+
+        for (int x = -1; 1 >= x; x++) {
+            for (int y = 0; 2 >= y; y++) {
+                for (int z = -1; 1 >= z; z++) {
+                    Block block = center.clone().add(x, y, z).getBlock();
+                    if (isBreakableByBoss(block)) {
+                        world.spawnParticle(Particle.BLOCK, block.getLocation().add(0.5, 0.5, 0.5),
+                                6, 0.25, 0.25, 0.25, block.getBlockData());
+                        block.setType(Material.AIR, false);
+                        brokeAny = true;
+                    }
+                }
+            }
         }
-        double endDistToTarget = path.getFinalPoint().distance(target.getLocation());
-        if (endDistToTarget > 4.0) {
-            return true;
+
+        if (brokeAny) {
+            world.playSound(center, Sound.BLOCK_GLASS_BREAK, 1.0f, 0.75f);
         }
-        int pathNodes = path.getPoints().size();
-        double extraDetour = pathNodes - straightDistance;
-        return pathNodes >= 30 && extraDetour >= 20.0;
     }
 
     private void updatePhaseAndBossBar() {
@@ -1067,7 +1081,6 @@ public class TerminatorBoss {
         Bukkit.broadcast(Component.text("⚠ [ABSOLUTE ZERO: EXTINCTION] Escape 13 blocks from CryoTerminator in 2.5s!", NamedTextColor.LIGHT_PURPLE, TextDecoration.BOLD));
         entity.getWorld().playSound(entity.getLocation(), Sound.ENTITY_WITHER_SPAWN, 1.6f, 0.5f);
     }
-
     private void handleExtinctionCharge() {
         extinctionTicks++;
         Location center = entity.getLocation().add(0, 1.0, 0);
@@ -1077,7 +1090,7 @@ public class TerminatorBoss {
             entity.setVelocity(new Vector(0, 0, 0));
         }
 
-        double radius = Math.max(1.0, 13.0 * (1.0 - (extinctionTicks / 50.0)));
+        double radius = Math.max(1.0, 14.0 * (1.0 - (extinctionTicks / 50.0)));
         Particle.DustOptions purpleRing = new Particle.DustOptions(Color.fromRGB(210, 80, 255), 1.6f);
         for (int deg = 0; 360 > deg; deg += 15) {
             double rad = Math.toRadians(deg);
@@ -1094,9 +1107,11 @@ public class TerminatorBoss {
             world.spawnParticle(Particle.EXPLOSION_EMITTER, center, 4, 2.0, 2.0, 2.0, 0.0);
             world.spawnParticle(Particle.SNOWFLAKE, center, 150, 6.0, 3.0, 6.0, 0.25);
 
-            for (Entity e : entity.getNearbyEntities(13.0, 13.0, 13.0)) {
-                if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                    dealBalancedAbilityDamage(p, 999.0, 999.0, phase, true);
+            for (Player p : world.getPlayers()) {
+                if (p.isDead() || !p.isValid()) continue;
+                if (p.getGameMode() == GameMode.CREATIVE || p.getGameMode() == GameMode.SPECTATOR) continue;
+                if (14.5 >= p.getLocation().distance(center)) {
+                    dealBalancedAbilityDamage(p, 9999.0, 9999.0, phase, true);
                 }
             }
         }
@@ -1116,7 +1131,8 @@ public class TerminatorBoss {
     public static void dealBalancedAbilityDamage(Player victim, double rawDamage, double guaranteedFloorDamage, int phase, boolean isOneShotUltimate) {
         if (victim == null || victim.isDead() || !victim.isValid()) return;
 
-        if (isOneShotUltimate) {
+                if (isOneShotUltimate) {
+            victim.setHealth(0.5);
             victim.damage(9999.0);
             return;
         }

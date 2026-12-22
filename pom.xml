@@ -21,11 +21,11 @@
         </repository>
     </repositories>
 
-    <dependencies>
+        <dependencies>
         <dependency>
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
-            <version>26.3.1-R0.1-SNAPSHOT</version>
+            <version>26.3.build.220-stable</version>
             <scope>provided</scope>
         </dependency>
     </dependencies>

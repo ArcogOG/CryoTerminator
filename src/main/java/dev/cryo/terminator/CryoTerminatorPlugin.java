@@ -1,110 +1,53 @@
-package dev.cryo.terminator;
+    public static void dealBalancedAbilityDamage(Player victim, double rawDamage, double guaranteedFloorDamage, int phase, boolean isOneShotUltimate) {
+        if (victim == null || victim.isDead() || !victim.isValid()) return;
 
-import org.bukkit.Bukkit;
-import org.bukkit.Location;
-import org.bukkit.entity.Entity;
-import org.bukkit.plugin.java.JavaPlugin;
+        if (isOneShotUltimate) {
+            // Deal massive lethal damage cleanly without double-killing via setHealth(0)
+            victim.damage(9999.0);
+            return;
+        }
 
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
+        UUID id = victim.getUniqueId();
+        long now = System.currentTimeMillis();
+        long windowStart = lastBurstWindowStart.getOrDefault(id, 0L);
 
-public final class CryoTerminatorPlugin extends JavaPlugin {
+        if (now - windowStart > 1500L) {
+            lastBurstWindowStart.put(id, now);
+            windowDamageTaken.put(id, 0.0);
+        }
 
-    private final Map<UUID, TerminatorBoss> activeBosses = new ConcurrentHashMap<>();
-    private final Set<UUID> targetLockList = ConcurrentHashMap.newKeySet();
-    private final Set<UUID> pendingLandingFreeze = ConcurrentHashMap.newKeySet();
-    private final Map<UUID, Long> frozenPlayers = new ConcurrentHashMap<>();
+        double alreadyTaken = windowDamageTaken.getOrDefault(id, 0.0);
+        double maxWindowLoss = (phase == 1) ? 10.0 : (phase == 2 ? 14.0 : 16.0);
+        double remainingBudget = maxWindowLoss - alreadyTaken;
+        if (0.25 >= remainingBudget) {
+            return;
+        }
 
-    @Override
-    public void onEnable() {
-        TerminatorCommand commandHandler = new TerminatorCommand(this);
-        Objects.requireNonNull(getCommand("terminator")).setExecutor(commandHandler);
-        Objects.requireNonNull(getCommand("terminator")).setTabCompleter(commandHandler);
+        double beforeHp = victim.getHealth();
+        victim.damage(rawDamage);
+        if (victim.isDead()) {
+            windowDamageTaken.put(id, maxWindowLoss);
+            return;
+        }
 
-        Bukkit.getPluginManager().registerEvents(new TerminatorListener(this), this);
+        double afterRawHp = victim.getHealth();
+        double actualLost = beforeHp - afterRawHp;
 
-        Bukkit.getScheduler().runTaskTimer(this, () -> {
-            Iterator<Map.Entry<UUID, TerminatorBoss>> it = activeBosses.entrySet().iterator();
-            while (it.hasNext()) {
-                TerminatorBoss boss = it.next().getValue();
-                if (!boss.isValid()) {
-                    boss.cleanupBar();
-                    boss.cleanupWardens();
-                    it.remove();
-                    continue;
-                }
-                boss.tick();
+        double targetLoss = Math.min(remainingBudget, Math.max(actualLost, guaranteedFloorDamage));
+        if (targetLoss > actualLost) {
+            double newHp = beforeHp - targetLoss;
+            if (0.5 >= newHp) {
+                // Trigger clean vanilla death instead of setHealth(0.0)
+                victim.setHealth(0.5);
+                victim.damage(100.0);
+            } else {
+                victim.setHealth(newHp);
             }
-
-            long now = System.currentTimeMillis();
-            frozenPlayers.entrySet().removeIf(entry -> now >= entry.getValue());
-        }, 1L, 1L);
-    }
-
-    @Override
-    public void onDisable() {
-        clearAllBosses();
-        pendingLandingFreeze.clear();
-        frozenPlayers.clear();
-    }
-
-    public TerminatorBoss spawnBoss(Location location) {
-        TerminatorBoss boss = new TerminatorBoss(this, location);
-        activeBosses.put(boss.getEntity().getUniqueId(), boss);
-        return boss;
-    }
-
-    public void clearAllBosses() {
-        for (TerminatorBoss boss : activeBosses.values()) {
-            boss.removeSilently();
+            actualLost = beforeHp - (victim.isDead() ? 0.0 : victim.getHealth());
+        } else if (actualLost > remainingBudget) {
+            victim.setHealth(Math.max(1.0, beforeHp - remainingBudget));
+            actualLost = remainingBudget;
         }
-        activeBosses.clear();
-    }
 
-    public void unregisterBoss(UUID entityId) {
-        TerminatorBoss boss = activeBosses.remove(entityId);
-        if (boss != null) {
-            boss.cleanupBar();
-            boss.cleanupWardens();
-        }
+        windowDamageTaken.put(id, alreadyTaken + Math.max(0.0, actualLost));
     }
-
-    public TerminatorBoss getBoss(Entity entity) {
-        if (entity == null) return null;
-        return activeBosses.get(entity.getUniqueId());
-    }
-
-    public boolean isBoss(Entity entity) {
-        return entity != null && activeBosses.containsKey(entity.getUniqueId());
-    }
-
-    public Collection<TerminatorBoss> getActiveBosses() {
-        return activeBosses.values();
-    }
-
-    public Set<UUID> getTargetLockList() {
-        return targetLockList;
-    }
-
-    public void armLandingFreeze(UUID playerId) {
-        pendingLandingFreeze.add(playerId);
-    }
-
-    public boolean consumeLandingFreeze(UUID playerId) {
-        return pendingLandingFreeze.remove(playerId);
-    }
-
-    public void applyFreeze(UUID playerId, long durationMs) {
-        frozenPlayers.put(playerId, System.currentTimeMillis() + durationMs);
-    }
-
-    public boolean isFrozen(UUID playerId) {
-        Long until = frozenPlayers.get(playerId);
-        if (until == null) return false;
-        if (System.currentTimeMillis() >= until) {
-            frozenPlayers.remove(playerId);
-            return false;
-        }
-        return true;
-    }
-}

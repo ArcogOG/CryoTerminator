@@ -865,6 +865,29 @@ public class TerminatorBoss {
             }
         }
     }
+    
+    private void attackTridentStrike(Player target) {
+        Location eye = entity.getEyeLocation();
+        Vector dir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize().multiply(2.0);
+
+        Trident trident = entity.launchProjectile(Trident.class, dir);
+        trident.getPersistentDataContainer().set(PROJECTILE_KEY, PersistentDataType.BYTE, (byte) 1);
+        trident.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
+
+        entity.swingMainHand();
+        entity.getWorld().playSound(eye, Sound.ITEM_TRIDENT_THROW, 1.3f, 0.85f);
+        entity.getWorld().spawnParticle(Particle.SNOWFLAKE, eye, 20, 0.4, 0.4, 0.4, 0.08);
+    }
+
+    private boolean isBreakableByBoss(Block block) {
+        Material type = block.getType();
+        if (type.isAir() || block.isLiquid()) return false;
+        return switch (type) {
+            case BEDROCK, BARRIER, COMMAND_BLOCK, CHAIN_COMMAND_BLOCK, REPEATING_COMMAND_BLOCK,
+                 END_PORTAL, END_PORTAL_FRAME, END_GATEWAY, NETHER_PORTAL, STRUCTURE_BLOCK, JIGSAW, LIGHT -> false;
+            default -> true;
+        };
+    }
 
        public static void drawBeam(World world, Location start, Location end, Particle.DustOptions options, double step) {
         Vector diff = end.toVector().subtract(start.toVector());

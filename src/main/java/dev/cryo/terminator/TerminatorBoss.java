@@ -14,7 +14,11 @@ import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.*;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ArmorMeta;
 import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.inventory.meta.trim.ArmorTrim;
+import org.bukkit.inventory.meta.trim.TrimMaterial;
+import org.bukkit.inventory.meta.trim.TrimPattern;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.Vector;
 
@@ -27,7 +31,6 @@ public class TerminatorBoss {
     public static final NamespacedKey PROJECTILE_KEY = new NamespacedKey("cryoterminator", "boss_projectile");
     public static final NamespacedKey WARDEN_KEY = new NamespacedKey("cryoterminator", "healing_warden");
 
-    // Anti-oneshot combo protection: caps total ability burst per player every 1.5s
     private static final Map<UUID, Long> lastBurstWindowStart = new ConcurrentHashMap<>();
     private static final Map<UUID, Double> windowDamageTaken = new ConcurrentHashMap<>();
 
@@ -38,6 +41,7 @@ public class TerminatorBoss {
     private final List<Warden> healingWardens = new ArrayList<>();
 
     private int tickCounter = 0;
+    private int spawnAnimTicks = 60; // 3-second (60-tick) cinematic spawn animation
     private int phase = 1;
     private boolean phase3Unlocked = false;
     private boolean wardenRitualTriggered = false;
@@ -48,7 +52,6 @@ public class TerminatorBoss {
     private int abilityCooldown = 45;
     private int ultimateCheckCooldown = 140;
 
-    // Active sequence states
     private boolean performingMaceSlam = false;
     private int slamAirTicks = 0;
     private UUID slamTargetId = null;
@@ -66,6 +69,8 @@ public class TerminatorBoss {
             skel.setRemoveWhenFarAway(false);
             skel.setPersistent(true);
             skel.setCanPickupItems(false);
+            skel.setAI(false);
+            skel.setGravity(false);
             skel.customName(Component.text("❄ CryoTerminator", NamedTextColor.AQUA, TextDecoration.BOLD));
             skel.setCustomNameVisible(true);
 
@@ -74,7 +79,6 @@ public class TerminatorBoss {
             }
             skel.setHealth(500.0);
 
-            // Normal combat movement speed so players can reliably trade melee hits
             if (skel.getAttribute(Attribute.MOVEMENT_SPEED) != null) {
                 skel.getAttribute(Attribute.MOVEMENT_SPEED).setBaseValue(0.32);
             }
@@ -85,7 +89,7 @@ public class TerminatorBoss {
                 skel.getAttribute(Attribute.KNOCKBACK_RESISTANCE).setBaseValue(0.75);
             }
             if (skel.getAttribute(Attribute.ATTACK_DAMAGE) != null) {
-                skel.getAttribute(Attribute.ATTACK_DAMAGE).setBaseValue(14.0);
+                skel.getAttribute(Attribute.ATTACK_DAMAGE).setBaseValue(10.0);
             }
 
             equipIceGear(skel);
@@ -97,19 +101,23 @@ public class TerminatorBoss {
                 BarStyle.SEGMENTED_10
         );
         this.bossBar.setProgress(1.0);
+        world.playSound(spawnLoc, Sound.BLOCK_BEACON_ACTIVATE, 1.5f, 0.7f);
     }
 
     private void equipIceGear(WitherSkeleton skel) {
         EntityEquipment eq = skel.getEquipment();
         if (eq == null) return;
 
-        ItemStack helm = new ItemStack(Material.PACKED_ICE);
-        ItemStack chest = createDyedArmor(Material.LEATHER_CHESTPLATE, Color.fromRGB(110, 225, 255));
-        ItemStack legs = createDyedArmor(Material.LEATHER_LEGGINGS, Color.fromRGB(70, 195, 255));
-        ItemStack boots = createDyedArmor(Material.LEATHER_BOOTS, Color.fromRGB(180, 245, 255));
+        // Upgraded Blue Ice crown + Diamond/Frost-Trimmed Ice Armor
+        ItemStack helm = new ItemStack(Material.BLUE_ICE);
+        helm.addUnsafeEnchantment(Enchantment.PROTECTION, 4);
+
+        ItemStack chest = createTrimmedIceArmor(Material.LEATHER_CHESTPLATE, Color.fromRGB(90, 220, 255));
+        ItemStack legs = createTrimmedIceArmor(Material.LEATHER_LEGGINGS, Color.fromRGB(50, 185, 255));
+        ItemStack boots = createTrimmedIceArmor(Material.LEATHER_BOOTS, Color.fromRGB(170, 245, 255));
 
         ItemStack weapon = new ItemStack(Material.DIAMOND_SWORD);
-        weapon.addUnsafeEnchantment(Enchantment.SHARPNESS, 5);
+        weapon.addUnsafeEnchantment(Enchantment.SHARPNESS, 3);
 
         eq.setHelmet(helm);
         eq.setChestplate(chest);
@@ -124,29 +132,63 @@ public class TerminatorBoss {
         eq.setItemInMainHandDropChance(0f);
     }
 
-    private ItemStack createDyedArmor(Material material, Color color) {
+    private ItemStack createTrimmedIceArmor(Material material, Color color) {
         ItemStack item = new ItemStack(material);
         if (item.getItemMeta() instanceof LeatherArmorMeta meta) {
             meta.setColor(color);
             meta.setUnbreakable(true);
+            if (meta instanceof ArmorMeta armorMeta) {
+                armorMeta.setTrim(new ArmorTrim(TrimMaterial.DIAMOND, TrimPattern.SILENCE));
+            }
             item.setItemMeta(meta);
         }
         return item;
     }
 
+    private void handleSpawnAnimation() {
+        spawnAnimTicks--;
+        Location loc = entity.getLocation();
+        World world = entity.getWorld();
+
+        // Rising cryo vortex & floating pose during 3-second intro
+        entity.setVelocity(new Vector(0, 0.03, 0));
+        double angle = (60 - spawnAnimTicks) * 0.35;
+        for (int i = 0; 2 > i; i++) {
+            double a = angle + (i * Math.PI);
+            Location spiral = loc.clone().add(Math.cos(a) * 1.4, (60 - spawnAnimTicks) * 0.04, Math.sin(a) * 1.4);
+            world.spawnParticle(Particle.SNOWFLAKE, spiral, 3, 0.05, 0.05, 0.05, 0.01);
+            world.spawnParticle(Particle.END_ROD, spiral, 1, 0, 0, 0, 0.0);
+        }
+
+        if (spawnAnimTicks % 15 == 0) {
+            world.playSound(loc, Sound.BLOCK_AMETHYST_BLOCK_CHIME, 1.4f, 0.6f + ((60 - spawnAnimTicks) * 0.015f));
+        }
+
+        if (0 >= spawnAnimTicks) {
+            entity.setAI(true);
+            entity.setGravity(true);
+            world.playSound(loc, Sound.ENTITY_WITHER_SPAWN, 1.3f, 1.3f);
+            world.playSound(loc, Sound.BLOCK_GLASS_BREAK, 1.4f, 0.6f);
+            world.spawnParticle(Particle.EXPLOSION_EMITTER, loc.clone().add(0, 1, 0), 1);
+            world.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 1, 0), 70, 2.0, 1.2, 2.0, 0.15);
+        }
+    }
     public void tick() {
         if (!isValid()) return;
         tickCounter++;
 
         updatePhaseAndBossBar();
 
-        // Phase 3 Dual-Warden Healing Ritual state
+        if (spawnAnimTicks > 0) {
+            handleSpawnAnimation();
+            return;
+        }
+
         if (shieldedByWardens) {
             handleWardenHealingRitual();
             return;
         }
 
-        // Phase 3 Rare One-Shot Ultimate charge state
         if (chargingExtinction) {
             handleExtinctionCharge();
             return;
@@ -156,11 +198,14 @@ public class TerminatorBoss {
         Location loc = entity.getLocation();
         World world = entity.getWorld();
 
-        // Ambient cryo aura
+        // Upgraded visuals: rotating Cryo Crown Halo + frost trail
         if (tickCounter % 2 == 0) {
-            world.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 1.2, 0), phase == 1 ? 4 : 9, 0.4, 0.7, 0.4, 0.02);
+            double haloAngle = tickCounter * 0.25;
+            Location haloPt = loc.clone().add(Math.cos(haloAngle) * 0.65, 2.55, Math.sin(haloAngle) * 0.65);
+            world.spawnParticle(Particle.END_ROD, haloPt, 1, 0, 0, 0, 0.0);
+            world.spawnParticle(Particle.SNOWFLAKE, loc.clone().add(0, 1.2, 0), phase == 1 ? 5 : 10, 0.45, 0.7, 0.45, 0.02);
             if (phase >= 2) {
-                world.spawnParticle(Particle.DUST, loc.clone().add(0, 1.0, 0), 5, 0.45, 0.6, 0.45,
+                world.spawnParticle(Particle.DUST, loc.clone().add(0, 1.0, 0), 6, 0.45, 0.6, 0.45,
                         new Particle.DustOptions(Color.AQUA, 1.3f));
             }
         }
@@ -190,7 +235,6 @@ public class TerminatorBoss {
             return;
         }
 
-        // Track if target is running/digging away (Master Gumbo 5-second escape timer)
         if (distance > 14.0) {
             outOfCombatTicks++;
         } else {
@@ -204,18 +248,18 @@ public class TerminatorBoss {
             setHorizontalFlightPose(false);
         }
 
-        // Smart block breaking: ONLY if no direct path exists or the path is very long
+        // Smart block breaking: ONLY if no direct path exists or path is very long
         if (shouldBreakBlocksForPath(target, distance)) {
             tunnelThroughBlocks(target);
         }
 
-        // Ability & Ultimate execution
+        // Phase 3 Rare One-Shot Ultimate check (20% chance)
         if (phase == 3) {
             if (ultimateCheckCooldown > 0) {
                 ultimateCheckCooldown--;
             } else {
-                ultimateCheckCooldown = 220; // Check every 11s
-                if (ThreadLocalRandom.current().nextDouble() < 0.20) {
+                ultimateCheckCooldown = 220;
+                if (0.20 > ThreadLocalRandom.current().nextDouble()) {
                     startExtinctionUltimate();
                     return;
                 }
@@ -225,8 +269,44 @@ public class TerminatorBoss {
         if (abilityCooldown > 0) {
             abilityCooldown--;
         } else {
-            executePhaseAttack(target, distance);
+            // 15% chance to intentionally leap away to range and fire a long-range attack
+            if (10.0 >= distance && 0.15 > ThreadLocalRandom.current().nextDouble()) {
+                performTacticalRangedRetreat(target);
+            } else {
+                executePhaseAttack(target, distance);
+            }
         }
+    }
+
+    private void performTacticalRangedRetreat(Player target) {
+        setHorizontalFlightPose(false);
+        Location loc = entity.getLocation();
+        World world = entity.getWorld();
+
+        Vector away = loc.toVector().subtract(target.getLocation().toVector()).setY(0);
+        if (0.01 > away.lengthSquared()) {
+            away = new Vector(1, 0, 0);
+        }
+        away.normalize().multiply(1.55).setY(0.55);
+        entity.setVelocity(away);
+
+        world.playSound(loc, Sound.ENTITY_BREEZE_JUMP, 1.2f, 1.3f);
+        world.spawnParticle(Particle.CLOUD, loc.clone().add(0, 0.5, 0), 20, 0.5, 0.2, 0.5, 0.1);
+
+        abilityCooldown = 48;
+
+        // Follow up 0.5s later with a dedicated long-range attack
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!isValid() || !target.isOnline() || target.isDead()) return;
+            int roll = ThreadLocalRandom.current().nextInt(3);
+            if (roll == 0) {
+                attackCryoRailgunBeam(target);
+            } else if (roll == 1) {
+                attackCryoShatterVolley(target);
+            } else {
+                attackTridentStrike(target);
+            }
+        }, 10L);
     }
 
     private void setHorizontalFlightPose(boolean flying) {
@@ -243,10 +323,9 @@ public class TerminatorBoss {
         World world = entity.getWorld();
 
         Vector dir = target.getEyeLocation().toVector().subtract(loc.toVector());
-        if (dir.lengthSquared() < 0.01) return;
+        if (0.01 > dir.lengthSquared()) return;
         dir.normalize();
 
-        // Face target horizontally
         Location next = loc.clone().add(dir.clone().multiply(1.15));
         next.setDirection(dir);
 
@@ -262,7 +341,7 @@ public class TerminatorBoss {
         }
     }
 
-        private boolean shouldBreakBlocksForPath(Player target, double straightDistance) {
+    private boolean shouldBreakBlocksForPath(Player target, double straightDistance) {
         if (2.5 >= straightDistance) return false;
         Pathfinder.PathResult path = entity.getPathfinder().findPath(target);
         if (path == null || path.getFinalPoint() == null) {
@@ -275,13 +354,11 @@ public class TerminatorBoss {
         int pathNodes = path.getPoints().size();
         return pathNodes > 28 || pathNodes > (straightDistance * 2.5);
     }
-
     private void updatePhaseAndBossBar() {
         double hp = Math.max(0.0, entity.getHealth());
         double maxHp = 500.0;
         bossBar.setProgress(Math.min(1.0, hp / maxHp));
 
-        // Permanent Phase 3 lock once HP drops to 166 or below
         if (166.0 >= hp) {
             phase3Unlocked = true;
         }
@@ -387,7 +464,6 @@ public class TerminatorBoss {
         Location bossCenter = entity.getLocation().add(0, 1.2, 0);
         World world = entity.getWorld();
 
-        // Each Warden heals 0.5% Max HP/sec (2.5 HP/sec = 0.125 HP/tick) and fires a green laser
         double healPerTick = (500.0 * 0.005) / 20.0;
         double totalHeal = healPerTick * healingWardens.size();
         entity.setHealth(Math.min(500.0, entity.getHealth() + totalHeal));
@@ -402,6 +478,7 @@ public class TerminatorBoss {
             world.spawnParticle(Particle.HAPPY_VILLAGER, bossCenter, 10, 0.6, 0.8, 0.6, 0.05);
         }
     }
+
     private Player acquireTarget() {
         Set<UUID> locked = plugin.getTargetLockList();
         Location loc = entity.getLocation();
@@ -482,28 +559,29 @@ public class TerminatorBoss {
         ThreadLocalRandom rng = ThreadLocalRandom.current();
         int activeMovePhase = phase;
 
-        // Rarely use moves from an earlier phase (15% chance in Phase 2 or 3)
         if (phase > 1 && 0.15 > rng.nextDouble()) {
             activeMovePhase = rng.nextInt(1, phase);
         }
 
         if (activeMovePhase == 1) {
             abilityCooldown = 48;
-            int roll = rng.nextInt(4);
+            int roll = rng.nextInt(5);
             switch (roll) {
                 case 0 -> attackComboCritOut(target, distance);
                 case 1 -> attackTridentStrike(target);
                 case 2 -> attackCobwebShockwave(target, distance);
-                default -> attackCryoRailgunBeam(target);
+                case 3 -> attackCryoRailgunBeam(target);
+                default -> attackCryoShatterVolley(target);
             }
         } else if (activeMovePhase == 2) {
             abilityCooldown = 40;
-            int roll = rng.nextInt(4);
+            int roll = rng.nextInt(5);
             switch (roll) {
                 case 0 -> attackCrossbowBarrage(target);
                 case 1 -> attackPermafrostSpikes(target);
                 case 2 -> attackGlacialPrison(target);
-                default -> attackCryoNova(target);
+                case 3 -> attackCryoNova(target);
+                default -> attackGlacialTetherPull(target);
             }
         } else {
             abilityCooldown = 36;
@@ -517,12 +595,12 @@ public class TerminatorBoss {
     }
 
     // =========================================================================
-    // MOVE 1: MASTER GUMBO COMBO CRIT OUT
+    // MOVE 1: MASTER GUMBO COMBO CRIT OUT (NERFED ~40%)
     // =========================================================================
     private void attackComboCritOut(Player target, double distance) {
         if (distance > 6.5) {
-            Vector leap = target.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.1);
-            leap.setY(0.35);
+            Vector leap = target.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.0);
+            leap.setY(0.32);
             entity.setVelocity(leap);
         }
         World world = entity.getWorld();
@@ -532,22 +610,22 @@ public class TerminatorBoss {
                 if (6.5 >= entity.getLocation().distance(target.getLocation())) {
                     entity.swingMainHand();
                     Location hitLoc = target.getLocation().add(0, 1.1, 0);
-                    world.spawnParticle(Particle.CRIT, hitLoc, 18, 0.4, 0.5, 0.4, 0.2);
+                    world.spawnParticle(Particle.CRIT, hitLoc, 16, 0.4, 0.5, 0.4, 0.2);
                     world.spawnParticle(Particle.SWEEP_ATTACK, hitLoc, 2, 0.3, 0.3, 0.3, 0.0);
                     world.playSound(hitLoc, Sound.ENTITY_PLAYER_ATTACK_CRIT, 1.2f, 1.1f);
-                    target.setVelocity(new Vector(0, 0.32, 0));
-                    dealBalancedAbilityDamage(target, 16.0, 2.0, false);
+                    target.setVelocity(new Vector(0, 0.28, 0));
+                    dealBalancedAbilityDamage(target, 9.5, 2.5, phase, false);
                 }
             }, i * 5L);
         }
     }
 
     // =========================================================================
-    // MOVE 2: MASTER GUMBO TRIDENT STRIKE (LONG RANGE)
+    // MOVE 2: TRIDENT STRIKE (NERFED ~40%)
     // =========================================================================
     private void attackTridentStrike(Player target) {
         Location eye = entity.getEyeLocation();
-        Vector dir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize().multiply(2.1);
+        Vector dir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize().multiply(2.0);
 
         Trident trident = entity.launchProjectile(Trident.class, dir);
         trident.getPersistentDataContainer().set(PROJECTILE_KEY, PersistentDataType.BYTE, (byte) 1);
@@ -559,7 +637,7 @@ public class TerminatorBoss {
     }
 
     // =========================================================================
-    // MOVE 3: MASTER GUMBO COBWEB TRAP + EXPLOSIVE SHOCKWAVE
+    // MOVE 3: COBWEB TRAP + EXPLOSIVE SHOCKWAVE (NERFED ~40%)
     // =========================================================================
     private void attackCobwebShockwave(Player target, double distance) {
         World world = entity.getWorld();
@@ -578,33 +656,31 @@ public class TerminatorBoss {
             }
             world.playSound(tLoc, Sound.ENTITY_SPIDER_AMBIENT, 1.2f, 0.7f);
 
-            // Auto-remove cobwebs after 3.5 seconds so map stays clean
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 for (Block b : placedWebs) {
                     if (b.getType() == Material.COBWEB) b.setType(Material.AIR, false);
                 }
-            }, 70L);
+            }, 60L);
         }
 
-        // Shockwave blast from boss
         Location center = entity.getLocation().add(0, 1.0, 0);
-        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.3f, 1.1f);
+        world.playSound(center, Sound.ENTITY_GENERIC_EXPLODE, 1.2f, 1.1f);
         world.spawnParticle(Particle.EXPLOSION_EMITTER, center, 1);
-        world.spawnParticle(Particle.SNOWFLAKE, center, 55, 2.5, 0.8, 2.5, 0.2);
+        world.spawnParticle(Particle.SNOWFLAKE, center, 50, 2.5, 0.8, 2.5, 0.2);
 
         for (Entity nearby : entity.getNearbyEntities(7.0, 4.0, 7.0)) {
             if (nearby instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
                 Vector push = p.getLocation().toVector().subtract(center.toVector());
-                if (0.01 > push.lengthSquared()) push = new Vector(0, 0.6, 0);
-                else push.normalize().multiply(1.35).setY(0.55);
+                if (0.01 > push.lengthSquared()) push = new Vector(0, 0.55, 0);
+                else push.normalize().multiply(1.25).setY(0.5);
                 p.setVelocity(push);
-                dealBalancedAbilityDamage(p, 34.0, 4.0, false);
+                dealBalancedAbilityDamage(p, 20.0, 4.5, phase, false);
             }
         }
     }
 
     // =========================================================================
-    // MOVE 4: CRYO RAILGUN BEAM (LONG-RANGE PIERCING LASER)
+    // MOVE 4: CRYO RAILGUN BEAM (LONG-RANGE PIERCING LASER, NERFED ~40%)
     // =========================================================================
     private void attackCryoRailgunBeam(Player target) {
         Location start = entity.getEyeLocation();
@@ -620,21 +696,38 @@ public class TerminatorBoss {
             world.spawnParticle(Particle.END_ROD, point, 1, 0.05, 0.05, 0.05, 0.0);
             for (Entity e : world.getNearbyEntities(point, 1.3, 1.3, 1.3)) {
                 if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                    dealBalancedAbilityDamage(p, 38.0, 5.0, false);
-                    p.setFreezeTicks(160);
+                    dealBalancedAbilityDamage(p, 22.0, 5.0, phase, false);
+                    p.setFreezeTicks(150);
                 }
             }
         }
     }
 
     // =========================================================================
-    // MOVE 5: MASTER GUMBO RAPID EXPLOSIVE CROSSBOW BARRAGE
+    // NEW MOVE 5: CRYO SHATTER VOLLEY (5-WAY RANGED ICE FAN)
+    // =========================================================================
+    private void attackCryoShatterVolley(Player target) {
+        Location eye = entity.getEyeLocation();
+        Vector baseDir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize();
+        World world = entity.getWorld();
+
+        world.playSound(eye, Sound.BLOCK_GLASS_BREAK, 1.3f, 1.4f);
+        for (int angleDeg = -20; 20 >= angleDeg; angleDeg += 10) {
+            double rad = Math.toRadians(angleDeg);
+            Vector rotated = baseDir.clone().rotateAroundY(rad).multiply(1.85);
+            Snowball shard = entity.launchProjectile(Snowball.class, rotated);
+            shard.getPersistentDataContainer().set(PROJECTILE_KEY, PersistentDataType.BYTE, (byte) 3);
+        }
+    }
+
+    // =========================================================================
+    // MOVE 6: RAPID EXPLOSIVE CROSSBOW BARRAGE (NERFED ~40%)
     // =========================================================================
     private void attackCrossbowBarrage(Player target) {
         World world = entity.getWorld();
         world.playSound(entity.getLocation(), Sound.ITEM_CROSSBOW_QUICK_CHARGE_3, 1.3f, 1.1f);
 
-        for (int i = 0; 7 > i; i++) {
+        for (int i = 0; 6 > i; i++) {
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 if (!isValid() || !target.isOnline() || target.isDead()) return;
                 Location eye = entity.getEyeLocation();
@@ -643,7 +736,7 @@ public class TerminatorBoss {
                         ThreadLocalRandom.current().nextDouble(-0.05, 0.05),
                         ThreadLocalRandom.current().nextDouble(-0.08, 0.08)
                 );
-                Vector dir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize().add(spread).multiply(2.3);
+                Vector dir = target.getEyeLocation().toVector().subtract(eye.toVector()).normalize().add(spread).multiply(2.2);
                 Arrow bolt = entity.launchProjectile(Arrow.class, dir);
                 bolt.getPersistentDataContainer().set(PROJECTILE_KEY, PersistentDataType.BYTE, (byte) 2);
                 bolt.setPickupStatus(AbstractArrow.PickupStatus.DISALLOWED);
@@ -652,8 +745,25 @@ public class TerminatorBoss {
             }, i * 3L);
         }
     }
+
     // =========================================================================
-    // MOVE 6: PERMAFROST SPIKES (LINEAR GROUND ERUPTION)
+    // NEW MOVE 7: GLACIAL TETHER PULL (RANGED BEAM GRAPPLE)
+    // =========================================================================
+    private void attackGlacialTetherPull(Player target) {
+        Location start = entity.getEyeLocation();
+        Location end = target.getEyeLocation();
+        World world = entity.getWorld();
+
+        drawBeam(world, start, end, new Particle.DustOptions(Color.fromRGB(130, 240, 255), 1.5f), 0.45);
+        world.playSound(start, Sound.ENTITY_FISHING_BOBBER_RETRIEVE, 1.4f, 0.6f);
+
+        Vector pull = start.toVector().subtract(end.toVector()).normalize().multiply(1.35).setY(0.42);
+        target.setVelocity(pull);
+        dealBalancedAbilityDamage(target, 18.0, 4.0, phase, false);
+    }
+
+    // =========================================================================
+    // MOVE 8: PERMAFROST SPIKES (NERFED ~40%)
     // =========================================================================
     private void attackPermafrostSpikes(Player target) {
         Location start = entity.getLocation();
@@ -668,14 +778,14 @@ public class TerminatorBoss {
                 int y = world.getHighestBlockYAt(spikeLoc);
                 spikeLoc.setY(y + 1.0);
 
-                world.spawnParticle(Particle.BLOCK, spikeLoc, 25, 0.4, 0.8, 0.4, Material.PACKED_ICE.createBlockData());
-                world.spawnParticle(Particle.SNOWFLAKE, spikeLoc.clone().add(0, 1, 0), 15, 0.3, 0.8, 0.3, 0.1);
+                world.spawnParticle(Particle.BLOCK, spikeLoc, 22, 0.4, 0.8, 0.4, Material.PACKED_ICE.createBlockData());
+                world.spawnParticle(Particle.SNOWFLAKE, spikeLoc.clone().add(0, 1, 0), 14, 0.3, 0.8, 0.3, 0.1);
                 world.playSound(spikeLoc, Sound.BLOCK_GLASS_BREAK, 1.0f, 0.7f);
 
                 for (Entity e : world.getNearbyEntities(spikeLoc, 1.6, 2.2, 1.6)) {
                     if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                        p.setVelocity(new Vector(0, 0.75, 0));
-                        dealBalancedAbilityDamage(p, 36.0, 4.0, false);
+                        p.setVelocity(new Vector(0, 0.65, 0));
+                        dealBalancedAbilityDamage(p, 21.0, 4.5, phase, false);
                     }
                 }
             }, step / 2L);
@@ -683,7 +793,7 @@ public class TerminatorBoss {
     }
 
     // =========================================================================
-    // MOVE 7: GLACIAL PRISON (PACKED ICE CAGE + IMPLOSION)
+    // MOVE 9: GLACIAL PRISON + CRYO NOVA (NERFED ~40%)
     // =========================================================================
     private void attackGlacialPrison(Player target) {
         Location center = target.getLocation().getBlock().getLocation();
@@ -705,9 +815,8 @@ public class TerminatorBoss {
         }
 
         world.playSound(center, Sound.BLOCK_GLASS_PLACE, 1.4f, 0.5f);
-        world.spawnParticle(Particle.SNOWFLAKE, center.clone().add(0.5, 1.0, 0.5), 40, 1.2, 1.2, 1.2, 0.05);
+        world.spawnParticle(Particle.SNOWFLAKE, center.clone().add(0.5, 1.0, 0.5), 35, 1.2, 1.2, 1.2, 0.05);
 
-        // Detonate cage after 2 seconds
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             for (Block b : cageBlocks) {
                 if (b.getType() == Material.PACKED_ICE) {
@@ -718,21 +827,18 @@ public class TerminatorBoss {
             world.spawnParticle(Particle.EXPLOSION, center.clone().add(0.5, 1.0, 0.5), 2);
             for (Entity e : world.getNearbyEntities(center.clone().add(0.5, 1.0, 0.5), 2.2, 2.2, 2.2)) {
                 if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                    dealBalancedAbilityDamage(p, 35.0, 4.0, false);
+                    dealBalancedAbilityDamage(p, 21.0, 4.5, phase, false);
                 }
             }
         }, 40L);
     }
 
-    // =========================================================================
-    // MOVE 8: CRYO NOVA (360-DEGREE EXPANDING FROST RING)
-    // =========================================================================
     private void attackCryoNova(Player target) {
         Location center = entity.getLocation().add(0, 0.8, 0);
         World world = entity.getWorld();
 
         world.playSound(center, Sound.ENTITY_BREEZE_CHARGE, 1.4f, 0.7f);
-        world.spawnParticle(Particle.END_ROD, center, 30, 0.5, 0.5, 0.5, 0.15);
+        world.spawnParticle(Particle.END_ROD, center, 28, 0.5, 0.5, 0.5, 0.15);
 
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!isValid()) return;
@@ -751,17 +857,17 @@ public class TerminatorBoss {
             for (Entity e : entity.getNearbyEntities(9.0, 4.0, 9.0)) {
                 if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
                     Vector push = p.getLocation().toVector().subtract(novaLoc.toVector());
-                    if (0.01 > push.lengthSquared()) push = new Vector(0, 0.6, 0);
-                    else push.normalize().multiply(1.4).setY(0.5);
+                    if (0.01 > push.lengthSquared()) push = new Vector(0, 0.55, 0);
+                    else push.normalize().multiply(1.3).setY(0.45);
                     p.setVelocity(push);
-                    dealBalancedAbilityDamage(p, 40.0, 5.0, false);
+                    dealBalancedAbilityDamage(p, 24.0, 5.0, phase, false);
                 }
             }
         }, 12L);
     }
 
     // =========================================================================
-    // MOVE 9: BLINK BACKSTAB + HAILSTORM METEORS
+    // MOVE 10: BLINK BACKSTAB, HAILSTORM METEORS & AERIAL MACE SLAM
     // =========================================================================
     private void attackBlinkBackstab(Player target) {
         World world = entity.getWorld();
@@ -780,7 +886,7 @@ public class TerminatorBoss {
         entity.swingMainHand();
         world.playSound(target.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.3f, 0.8f);
         world.spawnParticle(Particle.CRIT, target.getLocation().add(0, 1.1, 0), 25, 0.4, 0.5, 0.4, 0.25);
-        dealBalancedAbilityDamage(target, 42.0, 5.0, false);
+        dealBalancedAbilityDamage(target, 25.0, 5.5, phase, false);
     }
 
     private void attackHailstormMeteor(Player target) {
@@ -803,16 +909,13 @@ public class TerminatorBoss {
 
                 for (Entity e : world.getNearbyEntities(impact, 3.2, 3.2, 3.2)) {
                     if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                        dealBalancedAbilityDamage(p, 38.0, 4.0, false);
+                        dealBalancedAbilityDamage(p, 22.0, 5.0, phase, false);
                     }
                 }
             }, i * 6L);
         }
     }
 
-    // =========================================================================
-    // MOVE 10: AERIAL MACE SLAM (2000ms LANDING STUN-LOCK)
-    // =========================================================================
     private void startMaceSlam(Player target) {
         performingMaceSlam = true;
         slamAirTicks = 0;
@@ -849,7 +952,7 @@ public class TerminatorBoss {
         }
     }
 
-        private void executeMaceSlamImpact() {
+       private void executeMaceSlamImpact() {
         Location impact = entity.getLocation();
         World world = entity.getWorld();
 
@@ -862,7 +965,7 @@ public class TerminatorBoss {
             if (!(nearby instanceof Player victim)) continue;
             if (victim.getGameMode() == GameMode.CREATIVE || victim.getGameMode() == GameMode.SPECTATOR) continue;
 
-            dealBalancedAbilityDamage(victim, 44.0, 5.0, false);
+            dealBalancedAbilityDamage(victim, 26.0, 5.5, phase, false);
 
             Vector knock = victim.getLocation().toVector().subtract(impact.toVector());
             if (0.01 > knock.lengthSquared()) {
@@ -900,7 +1003,6 @@ public class TerminatorBoss {
             entity.setVelocity(new Vector(0, 0, 0));
         }
 
-        // Draw shrinking telegraph ring (13 blocks -> 1 block over 50 ticks)
         double radius = Math.max(1.0, 13.0 * (1.0 - (extinctionTicks / 50.0)));
         Particle.DustOptions purpleRing = new Particle.DustOptions(Color.fromRGB(210, 80, 255), 1.6f);
         for (int deg = 0; 360 > deg; deg += 15) {
@@ -920,14 +1022,14 @@ public class TerminatorBoss {
 
             for (Entity e : entity.getNearbyEntities(13.0, 13.0, 13.0)) {
                 if (e instanceof Player p && p.getGameMode() != GameMode.CREATIVE && p.getGameMode() != GameMode.SPECTATOR) {
-                    dealBalancedAbilityDamage(p, 999.0, 999.0, true);
+                    dealBalancedAbilityDamage(p, 999.0, 999.0, phase, true);
                 }
             }
         }
     }
 
     // =========================================================================
-    // HELPERS: BEAMS, ANTI-ONESHOT DAMAGE CAP & CLEANUP
+    // RESISTANCE-255-PIERCING DAMAGE HELPER & PHASE CAPS
     // =========================================================================
     public static void drawBeam(World world, Location start, Location end, Particle.DustOptions options, double step) {
         Vector diff = end.toVector().subtract(start.toVector());
@@ -940,7 +1042,7 @@ public class TerminatorBoss {
         }
     }
 
-    public static void dealBalancedAbilityDamage(Player victim, double rawDamage, double trueColdDamage, boolean isOneShotUltimate) {
+    public static void dealBalancedAbilityDamage(Player victim, double rawDamage, double guaranteedFloorDamage, int phase, boolean isOneShotUltimate) {
         if (isOneShotUltimate) {
             victim.damage(rawDamage);
             if (!victim.isDead() && victim.getHealth() > 0.0) {
@@ -949,7 +1051,6 @@ public class TerminatorBoss {
             return;
         }
 
-        // Prevent multiple abilities from stacking into an accidental 1-shot within 1.5s
         UUID id = victim.getUniqueId();
         long now = System.currentTimeMillis();
         long windowStart = lastBurstWindowStart.getOrDefault(id, 0L);
@@ -960,25 +1061,42 @@ public class TerminatorBoss {
         }
 
         double alreadyTaken = windowDamageTaken.getOrDefault(id, 0.0);
-        double maxAllowedInWindow = 13.5;
-        if (alreadyTaken >= maxAllowedInWindow) {
+        // Phase 1 max 5 hearts (10 HP), Phase 2 max 7 hearts (14 HP), Phase 3 max 8 hearts (16 HP)
+        double maxWindowLoss = (phase == 1) ? 10.0 : (phase == 2 ? 14.0 : 16.0);
+        double remainingBudget = maxWindowLoss - alreadyTaken;
+        if (0.25 >= remainingBudget) {
             return;
         }
 
         double beforeHp = victim.getHealth();
         victim.damage(rawDamage);
         double afterRawHp = victim.getHealth();
+        double actualLost = beforeHp - afterRawHp;
 
-        if (afterRawHp > 1.0 && trueColdDamage > 0.0) {
-            victim.setHealth(Math.max(1.0, afterRawHp - trueColdDamage));
+        // Bypass Resistance 255 / high potion resistance so the floor damage always applies
+        double targetLoss = Math.min(remainingBudget, Math.max(actualLost, guaranteedFloorDamage));
+        if (targetLoss > actualLost) {
+            double finalHp = Math.max(0.0, beforeHp - targetLoss);
+            victim.setHealth(finalHp);
+            actualLost = beforeHp - victim.getHealth();
+        } else if (actualLost > remainingBudget) {
+            victim.setHealth(Math.max(1.0, beforeHp - remainingBudget));
+            actualLost = remainingBudget;
         }
 
-        double actualLost = Math.max(0.0, beforeHp - victim.getHealth());
-        windowDamageTaken.put(id, alreadyTaken + actualLost);
+        windowDamageTaken.put(id, alreadyTaken + Math.max(0.0, actualLost));
+    }
+
+    public boolean isSpawnAnimating() {
+        return spawnAnimTicks > 0;
     }
 
     public boolean isShieldedByWardens() {
         return shieldedByWardens;
+    }
+
+    public int getPhase() {
+        return phase;
     }
 
     public void recordDamage(UUID playerId, double amount) {

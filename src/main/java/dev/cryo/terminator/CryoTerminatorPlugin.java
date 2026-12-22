@@ -106,7 +106,7 @@ public final class CryoTerminatorPlugin extends JavaPlugin implements CommandExe
         bossByEntityId.clear();
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntityDamage(EntityDamageEvent event) {
         TerminatorBoss boss = bossByEntityId.get(event.getEntity().getUniqueId());
         if (boss == null) return;
@@ -132,7 +132,7 @@ public final class CryoTerminatorPlugin extends JavaPlugin implements CommandExe
         boss.recordPlayerDamage(attacker, event.getFinalDamage());
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBossDealDamage(EntityDamageByEntityEvent event) {
         Entity damager = event.getDamager();
         boolean isBoss = bossByEntityId.containsKey(damager.getUniqueId());
@@ -145,14 +145,14 @@ public final class CryoTerminatorPlugin extends JavaPlugin implements CommandExe
         }
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onBossDeath(EntityDeathEvent event) {
         TerminatorBoss boss = bossByEntityId.get(event.getEntity().getUniqueId());
         if (boss == null) return;
         boss.handleDeath();
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
@@ -177,61 +177,61 @@ public final class CryoTerminatorPlugin extends JavaPlugin implements CommandExe
         }
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onInteract(PlayerInteractEvent event) {
         if (isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onInteractEntity(PlayerInteractEntityEvent event) {
         if (isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDrop(PlayerDropItemEvent event) {
         if (isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onSwapHands(PlayerSwapHandItemsEvent event) {
         if (isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCommandPreprocess(PlayerCommandPreprocessEvent event) {
         if (isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onChat(AsyncChatEvent event) {
         if (isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
         if (isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
         if (isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onGlide(EntityToggleGlideEvent event) {
         if (event.getEntity() instanceof Player p && isFrozen(p.getUniqueId())) {
             event.setCancelled(true);
         }
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onProjectileLaunch(ProjectileLaunchEvent event) {
         if (event.getEntity().getShooter() instanceof Player p && isFrozen(p.getUniqueId())) {
             event.setCancelled(true);
         }
     }
 
-    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onFrozenPlayerAttack(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player attacker)) return;
         if (!isFrozen(attacker.getUniqueId())) return;

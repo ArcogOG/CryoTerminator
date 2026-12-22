@@ -12,10 +12,7 @@ public final class CryoTerminatorPlugin extends JavaPlugin {
 
     private final Map<UUID, TerminatorBoss> activeBosses = new ConcurrentHashMap<>();
     private final Set<UUID> targetLockList = ConcurrentHashMap.newKeySet();
-
-    // Players armed to freeze the instant they touch the ground
     private final Set<UUID> pendingLandingFreeze = ConcurrentHashMap.newKeySet();
-    // Players currently frozen -> timestamp (ms) when freeze expires
     private final Map<UUID, Long> frozenPlayers = new ConcurrentHashMap<>();
 
     @Override
@@ -26,9 +23,7 @@ public final class CryoTerminatorPlugin extends JavaPlugin {
 
         Bukkit.getPluginManager().registerEvents(new TerminatorListener(this), this);
 
-        // Main 1-tick AI & Freeze loop
         Bukkit.getScheduler().runTaskTimer(this, () -> {
-            // Tick bosses
             Iterator<Map.Entry<UUID, TerminatorBoss>> it = activeBosses.entrySet().iterator();
             while (it.hasNext()) {
                 TerminatorBoss boss = it.next().getValue();
@@ -40,7 +35,6 @@ public final class CryoTerminatorPlugin extends JavaPlugin {
                 boss.tick();
             }
 
-            // Cleanup expired freezes
             long now = System.currentTimeMillis();
             frozenPlayers.entrySet().removeIf(entry -> now >= entry.getValue());
         }, 1L, 1L);

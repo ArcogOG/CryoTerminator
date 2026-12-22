@@ -30,15 +30,10 @@ public class TerminatorListener implements Listener {
         this.plugin = plugin;
     }
 
-    // =========================================================================
-    // 1. DAMAGE ISOLATION (FULL RANGED IMMUNITY) & DAMAGE TRACKING
-    // =========================================================================
-
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onBossOrWardenDamaged(EntityDamageEvent event) {
         Entity victim = event.getEntity();
 
-        // Phase 3 healing Wardens: immune to non-players and all ranged projectiles
         if (victim.getPersistentDataContainer().has(TerminatorBoss.WARDEN_KEY, PersistentDataType.BYTE)) {
             if (!(event instanceof EntityDamageByEntityEvent byEntity) || !(byEntity.getDamager() instanceof Player)) {
                 event.setCancelled(true);
@@ -49,13 +44,11 @@ public class TerminatorListener implements Listener {
         TerminatorBoss boss = plugin.getBoss(victim);
         if (boss == null) return;
 
-        // Invulnerable during 3s spawn animation or Phase 3 Warden ritual
         if (boss.isSpawnAnimating() || boss.isShieldedByWardens()) {
             event.setCancelled(true);
             return;
         }
 
-        // Only direct melee hits from Players are allowed (blocks arrows, tridents, fireballs, wind charges, explosions, mobs)
         if (!(event instanceof EntityDamageByEntityEvent byEntity)) {
             event.setCancelled(true);
             return;
@@ -107,28 +100,23 @@ public class TerminatorListener implements Listener {
             return;
         }
 
-        // +15% boosted damage values routed through Resistance-255-piercing helper
         event.setCancelled(true);
         int currentPhase = (boss != null) ? boss.getPhase() : 1;
 
         if (damager instanceof Projectile) {
             if (projType == 1) {
-                // Trident Strike (+15%)
                 TerminatorBoss.dealBalancedAbilityDamage(victim, 18.4, 5.2, currentPhase, false);
             } else if (projType == 2) {
-                // Crossbow Explosive Bolt (+15%)
                 victim.getWorld().spawnParticle(Particle.EXPLOSION, victim.getLocation().add(0, 1, 0), 1);
                 victim.getWorld().playSound(victim.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 0.7f, 1.4f);
                 TerminatorBoss.dealBalancedAbilityDamage(victim, 9.8, 2.5, currentPhase, false);
             } else if (projType == 3) {
-                // Cryo Shatter Shard (+15%)
                 TerminatorBoss.dealBalancedAbilityDamage(victim, 11.5, 3.2, currentPhase, false);
             } else {
                 TerminatorBoss.dealBalancedAbilityDamage(victim, 13.8, 3.5, currentPhase, false);
             }
             victim.setFreezeTicks(Math.min(200, victim.getFreezeTicks() + 60));
         } else {
-            // Melee hit (+15% over 4.0 HP -> 4.6 HP / 2.3 hearts)
             TerminatorBoss.dealBalancedAbilityDamage(victim, 15.0, 4.6, currentPhase, false);
         }
     }
@@ -138,10 +126,6 @@ public class TerminatorListener implements Listener {
         if (damager instanceof Projectile proj && proj.getShooter() instanceof Player p) return p;
         return null;
     }
-
-    // =========================================================================
-    // 2. DEATH & TOP DAMAGER ANNOUNCEMENT
-    // =========================================================================
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onBossDeath(EntityDeathEvent event) {
@@ -173,11 +157,6 @@ public class TerminatorListener implements Listener {
 
         plugin.unregisterBoss(event.getEntity().getUniqueId());
     }
-
-    // =========================================================================
-    // 3. PENDING LANDING FREEZE & 2000ms STUN-LOCK RESTRICTIONS
-    // =========================================================================
-
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();
@@ -266,7 +245,17 @@ public class TerminatorListener implements Listener {
     }
 
     @EventHandler
+    public void onPlayerDeath(PlayerDeathEvent event) {
+        plugin.clearPlayerFreeze(event.getEntity().getUniqueId());
+    }
+
+    @EventHandler
+    public void onPlayerRespawn(PlayerRespawnEvent event) {
+        plugin.clearPlayerFreeze(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
-        plugin.consumeLandingFreeze(event.getPlayer().getUniqueId());
+        plugin.clearPlayerFreeze(event.getPlayer().getUniqueId());
     }
 }

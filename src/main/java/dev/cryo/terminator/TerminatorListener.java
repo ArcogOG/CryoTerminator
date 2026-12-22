@@ -31,14 +31,13 @@ public class TerminatorListener implements Listener {
     }
 
     // =========================================================================
-    // 1. DAMAGE ISOLATION (BOSS + PHASE 3 WARDENS) & DAMAGE TRACKING
+    // 1. DAMAGE ISOLATION & TRACKING
     // =========================================================================
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onBossOrWardenDamaged(EntityDamageEvent event) {
         Entity victim = event.getEntity();
 
-        // Check if damaged entity is a Phase 3 healing Warden
         if (victim.getPersistentDataContainer().has(TerminatorBoss.WARDEN_KEY, PersistentDataType.BYTE)) {
             if (!(event instanceof EntityDamageByEntityEvent byEntity) || resolvePlayerAttacker(byEntity.getDamager()) == null) {
                 event.setCancelled(true);
@@ -49,8 +48,8 @@ public class TerminatorListener implements Listener {
         TerminatorBoss boss = plugin.getBoss(victim);
         if (boss == null) return;
 
-        // Invulnerable while suspended 20 blocks up during Phase 3 Warden ritual
-        if (boss.isShieldedByWardens()) {
+        // Invulnerable during 3s spawn animation or Phase 3 Warden ritual
+        if (boss.isSpawnAnimating() || boss.isShieldedByWardens()) {
             event.setCancelled(true);
             return;
         }
@@ -75,12 +74,14 @@ public class TerminatorListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onBossDealsDamage(EntityDamageByEntityEvent event) {
         Entity damager = event.getDamager();
-        boolean fromBoss = plugin.isBoss(damager);
+        TerminatorBoss boss = plugin.getBoss(damager);
+        boolean fromBoss = (boss != null);
         byte projType = 0;
 
         if (!fromBoss && damager instanceof Projectile proj) {
-            if (proj.getShooter() instanceof Entity shooter && plugin.isBoss(shooter)) {
-                fromBoss = true;
+            if (proj.getShooter() instanceof Entity shooter) {
+                boss = plugin.getBoss(shooter);
+                if (boss != null) fromBoss = true;
             }
             Byte tag = proj.getPersistentDataContainer().get(TerminatorBoss.PROJECTILE_KEY, PersistentDataType.BYTE);
             if (tag != null) {
@@ -96,23 +97,29 @@ public class TerminatorListener implements Listener {
             return;
         }
 
+        // Route ALL boss damage through Resistance-255-piercing balanced damage helper
+        event.setCancelled(true);
+        int currentPhase = (boss != null) ? boss.getPhase() : 1;
+
         if (damager instanceof Projectile) {
-            event.setCancelled(true); // Handled via anti-oneshot balanced damage helper
             if (projType == 1) {
-                // Trident Strike
-                TerminatorBoss.dealBalancedAbilityDamage(victim, 34.0, 4.0, false);
+                // Nerfed Trident Strike (~40% reduced)
+                TerminatorBoss.dealBalancedAbilityDamage(victim, 16.0, 4.5, currentPhase, false);
             } else if (projType == 2) {
-                // Crossbow Explosive Bolt
+                // Nerfed Crossbow Explosive Bolt
                 victim.getWorld().spawnParticle(Particle.EXPLOSION, victim.getLocation().add(0, 1, 0), 1);
                 victim.getWorld().playSound(victim.getLocation(), Sound.ENTITY_GENERIC_EXPLODE, 0.7f, 1.4f);
-                TerminatorBoss.dealBalancedAbilityDamage(victim, 16.0, 2.0, false);
+                TerminatorBoss.dealBalancedAbilityDamage(victim, 8.5, 2.2, currentPhase, false);
+            } else if (projType == 3) {
+                // New Cryo Shatter Shard
+                TerminatorBoss.dealBalancedAbilityDamage(victim, 10.0, 2.8, currentPhase, false);
             } else {
-                TerminatorBoss.dealBalancedAbilityDamage(victim, 24.0, 3.0, false);
+                TerminatorBoss.dealBalancedAbilityDamage(victim, 12.0, 3.0, currentPhase, false);
             }
-            victim.setFreezeTicks(Math.min(220, victim.getFreezeTicks() + 80));
+            victim.setFreezeTicks(Math.min(200, victim.getFreezeTicks() + 60));
         } else {
-            // Normal melee swing (tuned so players can trade hits without getting 1-shot)
-            event.setDamage(26.0);
+            // Melee hit: strictly 4.0 HP (2 hearts) per hit, even through Resistance 255
+            TerminatorBoss.dealBalancedAbilityDamage(victim, 13.0, 4.0, currentPhase, false);
         }
     }
 
@@ -221,7 +228,7 @@ public class TerminatorListener implements Listener {
         if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+       @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
         if (plugin.isFrozen(event.getPlayer().getUniqueId())) event.setCancelled(true);
     }
